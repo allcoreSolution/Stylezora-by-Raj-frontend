@@ -1,0 +1,748 @@
+import React, { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import {
+  ArrowRight,
+  Banknote,
+  Check,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  LocateFixed,
+  Lock,
+  MapPin,
+  RotateCcw,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
+  Sparkles,
+  Tag,
+  Truck,
+} from 'lucide-react';
+import PageTitle from '../components/PageTitle';
+import { apiRequest } from '../api/client';
+import { detectLiveLocation, lookupPincode } from '../utils/location';
+
+const PAYMENT_OPTIONS = [
+  {
+    name: 'UPI / QR / Net Banking',
+    desc: 'Pay using Google Pay, PhonePe, Paytm or UPI ID',
+    icon: Smartphone,
+  },
+  {
+    name: 'Credit / Debit Card',
+    desc: 'Visa, Mastercard and RuPay',
+    icon: CreditCard,
+  },
+  {
+    name: 'Cash on Delivery',
+    desc: 'Pay via cash or UPI at your doorstep',
+    icon: Banknote,
+  },
+];
+
+const DELIVERY_SLOTS = [
+  'Morning (9 AM – 1 PM)',
+  'Afternoon (1 PM – 5 PM)',
+  'Evening (5 PM – 9 PM)',
+];
+
+export default function CheckoutPage({
+  cart,
+  setCart,
+  step,
+  setStep,
+  checkoutData,
+  setCheckoutData,
+  updateCheckout,
+  validateCheckout,
+  addresses = [],
+  profile = {},
+  formError,
+  paymentMethod,
+  setPaymentMethod,
+  setBookings,
+  notify,
+  go,
+}) {
+  const [locating, setLocating] = useState(false);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [cardInfo, setCardInfo] = useState({ name: '', number: '', exp: '' });
+  const [deliverySlot, setDeliverySlot] = useState(DELIVERY_SLOTS[0]);
+  const [occasionNote, setOccasionNote] = useState('');
+
+  const stepBodyRef = useRef(null);
+
+  useEffect(() => {
+    if (!setCheckoutData) return;
+    setCheckoutData((prev) => ({
+      ...prev,
+      name: prev.name || profile.name || '',
+      email: prev.email || profile.email || '',
+      phone: prev.phone || profile.phone || '',
+    }));
+  }, [profile, setCheckoutData]);
+
+  useEffect(() => {
+    if (!stepBodyRef.current) return;
+    gsap.fromTo(
+      stepBodyRef.current,
+      { y: 14, opacity: 0 },
+      {
+        y: 0,
+        opacity: 1,
+        duration: 0.4,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity',
+      }
+    );
+  }, [step]);
+
+  const subtotal = cart.reduce((s, p) => s + p.price * (p.qty || 1), 0);
+  const mrpTotal = cart.reduce(
+    (s, p) => s + (p.mrp || p.price) * (p.qty || 1),
+    0
+  );
+  const discount = appliedPromo ? Math.round(subtotal * 0.2) : 0;
+  const total = Math.max(0, subtotal - discount);
+  const totalSavings = Math.max(0, mrpTotal - total);
+
+  const handleDetectLocation = async () => {
+    setLocating(true);
+    try {
+      const loc = await detectLiveLocation();
+      setCheckoutData?.((prev) => ({
+        ...prev,
+        city: loc.city || prev.city,
+        state: loc.state || prev.state,
+        pin: loc.pin || prev.pin,
+        address: loc.address || prev.address,
+      }));
+      notify(
+        `Live location filled: ${[loc.city, loc.state, loc.pin]
+          .filter(Boolean)
+          .join(', ')}`
+      );
+    } catch (err) {
+      notify(err.message);
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const applySavedAddress = (addr) => {
+    setCheckoutData?.((prev) => ({
+      ...prev,
+      name: addr.name || prev.name,
+      phone: addr.phone || prev.phone,
+      pin: addr.pin || prev.pin,
+      address: [addr.address, addr.landmark].filter(Boolean).join(', '),
+      city: addr.city || prev.city,
+      state: addr.state || prev.state,
+    }));
+    notify(`Applied "${addr.label || 'Saved'}" address`);
+  };
+
+  const applyPromoCode = (codeRaw) => {
+    const code = String(codeRaw || '').trim().toUpperCase();
+    if (code === 'STYLE20' || code === 'WEDDING20') {
+      setAppliedPromo(code);
+      setPromoInput(code);
+      notify(`${code} applied! 20% off your rental.`);
+    } else {
+      notify('Try STYLE20 or WEDDING20 for 20% off.');
+    }
+  };
+
+  const handleApplyPromo = (e) => {
+    e.preventDefault();
+    applyPromoCode(promoInput);
+  };
+
+  const placeBooking = () => {
+    apiRequest('/bookings', {
+      method: 'POST',
+      body: {
+        items: cart,
+        customer: checkoutData,
+        paymentMethod,
+        deliverySlot,
+        occasionNote,
+        total,
+        promo: appliedPromo || undefined,
+      },
+    })
+      .then((j) => {
+        setBookings((v) => [
+          {
+            ...j,
+            status: 'Booking received',
+            items: cart,
+            total,
+            deliverySlot,
+          },
+          ...v,
+        ]);
+        setCart([]);
+        setStep(1);
+        go('Booking Confirmation');
+      })
+      .catch((e) => {
+        if (e.message === 'Failed to fetch') {
+          const demoBooking = {
+            id: 'SZ-' + Math.floor(100000 + Math.random() * 900000),
+            createdAt: new Date().toISOString(),
+            customer: { ...checkoutData },
+            paymentMethod,
+            deliverySlot,
+            occasionNote,
+            status: 'Booking received',
+            items: cart,
+            total,
+          };
+          setBookings((v) => [demoBooking, ...v]);
+          setCart([]);
+          setStep(1);
+          notify('Booking confirmed!');
+          go('Booking Confirmation');
+          return;
+        }
+        notify(e.message);
+      });
+  };
+
+  if (!cart.length) {
+    return (
+      <div className="wrap page-wrap bag-v2-page">
+        <div className="bag-empty-hero">
+          <div className="bag-empty-icon">
+            <ShoppingBag size={30} />
+          </div>
+          <p className="eyebrow">EXPRESS CHECKOUT</p>
+          <h1>Your Rental Bag is Empty</h1>
+          <p>
+            Select a designer lehenga, sherwani, saree, or evening gown to
+            reserve your celebration dates with ₹0 security deposit.
+          </p>
+          <div className="center-actions">
+            <button className="btn-dark" onClick={() => go('Shop All')}>
+              Browse All Looks <ArrowRight size={15} />
+            </button>
+            <button
+              className="outline"
+              onClick={() => go('Curated Collections')}
+            >
+              Explore Collections
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="wrap page-wrap checkout-v2-page">
+      <PageTitle
+        eyebrow="ALMOST YOURS"
+        title="Express Checkout"
+        desc="Complete your booking in three quick steps with live GPS auto-fill and instant PIN lookup."
+      />
+
+      {/* Rounded Guarantee Strip */}
+      <div className="checkout-trust-bar-v2">
+        <span>
+          <Lock size={13} /> 100% Secure Checkout
+        </span>
+        <span>
+          <ShieldCheck size={13} /> ₹0 Security Deposit
+        </span>
+        <span>
+          <Truck size={13} /> Free 48h Express Delivery
+        </span>
+        <span>
+          <RotateCcw size={13} /> Free Doorstep Pickup
+        </span>
+      </div>
+
+      {/* Rounded Pill Stepper */}
+      <div className="bag-stepper-v2 checkout-stepper-v2">
+        <button
+          type="button"
+          className={step === 1 ? 'active' : step > 1 ? 'done' : ''}
+          onClick={() => setStep(1)}
+        >
+          <i>01</i> Contact &amp; Delivery
+        </button>
+        <b />
+        <button
+          type="button"
+          className={step === 2 ? 'active' : step > 2 ? 'done' : ''}
+          onClick={() => step > 1 && setStep(2)}
+        >
+          <i>02</i> Payment Method
+        </button>
+        <b />
+        <button
+          type="button"
+          className={step === 3 ? 'active' : ''}
+          onClick={() => step > 2 && setStep(3)}
+        >
+          <i>03</i> Review &amp; Confirm
+        </button>
+      </div>
+
+      <div className="checkout-layout-v2">
+        {/* Left: Rounded Form Card */}
+        <div className="checkout-form-v2">
+          <div ref={stepBodyRef} className="checkout-step-body">
+            {step === 1 && (
+              <>
+                <div className="checkout-loc-bar">
+                  <div>
+                    <small className="bag-eyebrow-v2">STEP 01</small>
+                    <h3>Contact &amp; Delivery Address</h3>
+                    <small className="checkout-sub-v2">
+                      Auto-fill using live GPS, PIN code, or saved addresses
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="pdp-gps-btn"
+                    onClick={handleDetectLocation}
+                    disabled={locating}
+                  >
+                    <LocateFixed size={14} />{' '}
+                    {locating ? 'Detecting GPS...' : 'Detect Live Location'}
+                  </button>
+                </div>
+
+                {addresses.length > 0 && (
+                  <div className="checkout-saved-addrs">
+                    <span>Saved addresses:</span>
+                    {addresses.map((a) => (
+                      <button
+                        type="button"
+                        key={a.id}
+                        onClick={() => applySavedAddress(a)}
+                      >
+                        <MapPin size={12} /> {a.label} ({a.city})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="checkout-grid-v2">
+                  <label>
+                    Full name *
+                    <input
+                      value={checkoutData.name}
+                      onChange={(e) => updateCheckout('name', e.target.value)}
+                      placeholder="Your full name"
+                    />
+                  </label>
+                  <label>
+                    Email address *
+                    <input
+                      value={checkoutData.email}
+                      onChange={(e) => updateCheckout('email', e.target.value)}
+                      placeholder="you@example.com"
+                      type="email"
+                    />
+                  </label>
+                  <label>
+                    Phone number *
+                    <input
+                      value={checkoutData.phone}
+                      onChange={(e) => updateCheckout('phone', e.target.value)}
+                      placeholder="10-digit mobile number"
+                      inputMode="numeric"
+                    />
+                  </label>
+                  <label>
+                    PIN code * (auto-fills City &amp; State)
+                    <input
+                      value={checkoutData.pin}
+                      onChange={async (e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        updateCheckout('pin', val);
+                        if (val.length === 6) {
+                          try {
+                            const info = await lookupPincode(val);
+                            setCheckoutData?.((prev) => ({
+                              ...prev,
+                              pin: val,
+                              city: info.city || prev.city,
+                              state: info.state || prev.state,
+                            }));
+                            notify(
+                              `PIN ${val}: ${info.city}, ${info.state} auto-filled`
+                            );
+                          } catch {
+                            // allow manual city/state entry
+                          }
+                        }
+                      }}
+                      placeholder="6-digit PIN code"
+                      inputMode="numeric"
+                      maxLength={6}
+                    />
+                  </label>
+                  <label className="wide">
+                    Delivery address *
+                    <textarea
+                      value={checkoutData.address}
+                      onChange={(e) => updateCheckout('address', e.target.value)}
+                      placeholder="House no., street, area, landmark"
+                    />
+                  </label>
+                  <label>
+                    City *
+                    <input
+                      value={checkoutData.city}
+                      onChange={(e) => updateCheckout('city', e.target.value)}
+                      placeholder="City"
+                    />
+                  </label>
+                  <label>
+                    State *
+                    <input
+                      value={checkoutData.state}
+                      onChange={(e) => updateCheckout('state', e.target.value)}
+                      placeholder="State"
+                    />
+                  </label>
+                </div>
+
+                <div className="checkout-slot-v2">
+                  <b>
+                    <Clock size={14} /> Preferred Delivery Slot
+                  </b>
+                  <div className="checkout-slot-pills">
+                    {DELIVERY_SLOTS.map((slot) => (
+                      <button
+                        type="button"
+                        key={slot}
+                        className={deliverySlot === slot ? 'active' : ''}
+                        onClick={() => setDeliverySlot(slot)}
+                      >
+                        {slot}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    className="checkout-note-input"
+                    value={occasionNote}
+                    onChange={(e) => setOccasionNote(e.target.value)}
+                    placeholder="Optional styling/fit note (e.g. Need extra safety pins, gate instructions)"
+                  />
+                </div>
+
+                {formError && <p className="form-error">{formError}</p>}
+                <button
+                  className="btn-dark checkout-next-btn-v2"
+                  onClick={() => {
+                    if (validateCheckout()) setStep(2);
+                  }}
+                >
+                  Continue to Payment <ArrowRight size={15} />
+                </button>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <small className="bag-eyebrow-v2">STEP 02</small>
+                <h3 className="checkout-step-title-v2">Select Payment Method</h3>
+
+                <div className="payment-choice-v2">
+                  {PAYMENT_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const selected = paymentMethod === opt.name;
+                    return (
+                      <label
+                        key={opt.name}
+                        className={selected ? 'selected' : ''}
+                      >
+                        <input
+                          type="radio"
+                          name="pay"
+                          checked={selected}
+                          onChange={() => setPaymentMethod(opt.name)}
+                        />
+                        <div className="pay-icon-v2">
+                          <Icon size={18} />
+                        </div>
+                        <span>
+                          <b>{opt.name}</b>
+                          <small>{opt.desc}</small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {paymentMethod === 'UPI / QR / Net Banking' && (
+                  <div className="checkout-pay-fields-v2">
+                    <div className="checkout-upi-apps">
+                      {['Google Pay', 'PhonePe', 'Paytm'].map((app) => (
+                        <button
+                          type="button"
+                          key={app}
+                          onClick={() => {
+                            setUpiId(
+                              `${(checkoutData.name || 'user')
+                                .toLowerCase()
+                                .replace(/\s+/g, '')}@ok${app
+                                .toLowerCase()
+                                .replace(/\s+/g, '')}`
+                            );
+                            notify(`${app} selected`);
+                          }}
+                        >
+                          {app}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="Enter UPI ID (e.g. name@okaxis)"
+                    />
+                  </div>
+                )}
+
+                {paymentMethod === 'Credit / Debit Card' && (
+                  <div className="checkout-pay-fields-v2 checkout-grid-v2">
+                    <label className="wide">
+                      Name on card
+                      <input
+                        value={cardInfo.name}
+                        onChange={(e) =>
+                          setCardInfo((c) => ({ ...c, name: e.target.value }))
+                        }
+                        placeholder="Cardholder name"
+                      />
+                    </label>
+                    <label>
+                      Card number
+                      <input
+                        value={cardInfo.number}
+                        onChange={(e) =>
+                          setCardInfo((c) => ({ ...c, number: e.target.value }))
+                        }
+                        placeholder="•••• •••• •••• 4242"
+                        maxLength={19}
+                      />
+                    </label>
+                    <label>
+                      Expiry (MM/YY)
+                      <input
+                        value={cardInfo.exp}
+                        onChange={(e) =>
+                          setCardInfo((c) => ({ ...c, exp: e.target.value }))
+                        }
+                        placeholder="08/29"
+                        maxLength={5}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <p className="demo-note">
+                  Selected: <strong>{paymentMethod}</strong>. Demo checkout—no
+                  real amount is charged.
+                </p>
+
+                <div className="checkout-step-actions">
+                  <button
+                    className="btn-dark checkout-next-btn-v2"
+                    onClick={() => setStep(3)}
+                  >
+                    Review Order <ArrowRight size={15} />
+                  </button>
+                  <button className="back-link" onClick={() => setStep(1)}>
+                    Back to address
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <small className="bag-eyebrow-v2">STEP 03</small>
+                <h3 className="checkout-step-title-v2">
+                  Review &amp; Confirm Booking
+                </h3>
+
+                <div className="checkout-review-card-v2">
+                  <div>
+                    <small>DELIVERING TO</small>
+                    <b>{checkoutData.name}</b>
+                    <p>
+                      {checkoutData.address}, {checkoutData.city},{' '}
+                      {checkoutData.state} — {checkoutData.pin}
+                    </p>
+                    <p>
+                      {checkoutData.email} · {checkoutData.phone}
+                    </p>
+                  </div>
+                  <div className="checkout-review-meta-v2">
+                    <span>
+                      <b>Slot:</b> {deliverySlot}
+                    </span>
+                    <span>
+                      <b>Payment:</b> {paymentMethod}
+                      {upiId && paymentMethod.startsWith('UPI')
+                        ? ` (${upiId})`
+                        : ''}
+                    </span>
+                    {occasionNote && (
+                      <span>
+                        <b>Note:</b> {occasionNote}
+                      </span>
+                    )}
+                    <button className="text-link" onClick={() => setStep(1)}>
+                      Edit details
+                    </button>
+                  </div>
+                </div>
+
+                <div className="checkout-review-list-v2">
+                  {cart.map((p, i) => (
+                    <div key={p.cartId || p.id || i}>
+                      <img src={p.image} alt={p.name} />
+                      <span>
+                        <b>{p.name}</b>
+                        <small>
+                          Size {p.size || 'M'} · {p.rental || '3 days'} ·
+                          Delivery {p.startDate || 'Date not selected'}
+                        </small>
+                      </span>
+                      <strong>
+                        ₹{(p.price * (p.qty || 1)).toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="checkout-step-actions">
+                  <button
+                    className="btn-dark checkout-next-btn-v2"
+                    onClick={placeBooking}
+                  >
+                    Confirm &amp; Place Booking <Check size={16} />
+                  </button>
+                  <button className="back-link" onClick={() => setStep(2)}>
+                    Change payment
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Sticky Rounded Order Summary */}
+        <aside className="bag-summary-v2">
+          <div className="bag-free-ship-bar">
+            <CheckCircle2 size={15} />
+            <span>
+              <b>Free Express Delivery &amp; Pickup</b> unlocked!
+            </span>
+          </div>
+
+          <p className="summary-kicker">YOUR RENTAL ORDER</p>
+          <h3>Order Summary ({cart.length})</h3>
+
+          <div className="checkout-summary-items">
+            {cart.map((p, i) => (
+              <div className="checkout-summary-item" key={p.cartId || p.id || i}>
+                <img src={p.image} alt={p.name} />
+                <div>
+                  <b>{p.name}</b>
+                  <small>
+                    Size {p.size || 'M'} · {p.rental || '3 days'}
+                  </small>
+                </div>
+                <strong>
+                  ₹{(p.price * (p.qty || 1)).toLocaleString('en-IN')}
+                </strong>
+              </div>
+            ))}
+          </div>
+
+          <form className="checkout-promo-form" onSubmit={handleApplyPromo}>
+            <Tag size={13} />
+            <input
+              value={promoInput}
+              onChange={(e) => setPromoInput(e.target.value)}
+              placeholder="Coupon: STYLE20 or WEDDING20"
+            />
+            <button type="submit">Apply</button>
+          </form>
+
+          <div className="checkout-quick-coupons">
+            <span>Quick apply:</span>
+            <button type="button" onClick={() => applyPromoCode('STYLE20')}>
+              STYLE20 (20% OFF)
+            </button>
+            <button type="button" onClick={() => applyPromoCode('WEDDING20')}>
+              WEDDING20
+            </button>
+          </div>
+
+          <div className="bag-summary-rows">
+            <p>
+              <span>Total Retail MRP</span>
+              <del>₹{mrpTotal.toLocaleString('en-IN')}</del>
+            </p>
+            <p>
+              <span>Rental Subtotal</span>
+              <b>₹{subtotal.toLocaleString('en-IN')}</b>
+            </p>
+            {discount > 0 && (
+              <p>
+                <span>Coupon ({appliedPromo})</span>
+                <b className="free-label">
+                  -₹{discount.toLocaleString('en-IN')}
+                </b>
+              </p>
+            )}
+            <p>
+              <span>Express Delivery &amp; Pickup</span>
+              <b className="free-label">FREE</b>
+            </p>
+            <p>
+              <span>Security Deposit</span>
+              <b className="free-label">₹0</b>
+            </p>
+          </div>
+
+          <div className="bag-summary-total-v2">
+            <span>Total Payable</span>
+            <b>₹{total.toLocaleString('en-IN')}</b>
+          </div>
+
+          {totalSavings > 0 && (
+            <div className="checkout-savings-pill">
+              <Sparkles size={13} /> You save ₹
+              {totalSavings.toLocaleString('en-IN')} vs retail MRP!
+            </div>
+          )}
+
+          <div className="bag-trust-mini-v2">
+            <span>
+              <ShieldCheck size={13} /> 5-Stage Sanitised
+            </span>
+            <span>
+              <Truck size={13} /> 48h Delivery
+            </span>
+            <span>
+              <RotateCcw size={13} /> Easy Pickup
+            </span>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
