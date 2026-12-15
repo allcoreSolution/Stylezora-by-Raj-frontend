@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Mail,
+  MailCheck,
   Phone,
   Sparkles,
   UserRound,
@@ -14,30 +16,39 @@ import {
 import { IMG } from '../data/products';
 import { apiRequest } from '../api/client';
 
-function readLocalUsers() {
-  try {
-    return JSON.parse(localStorage.getItem('sz-users')) || [];
-  } catch {
-    return [];
-  }
-}
-
 export default function AuthPage({
   initialMode = 'login',
   onAuthSuccess,
   notify,
   go,
 }) {
+  // mode: 'login' | 'signup' | 'otp' | 'forgot'
   const [mode, setMode] = useState(initialMode);
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoBanner, setInfoBanner] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [signupOtpSent, setSignupOtpSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [rememberEmail, setRememberEmail] = useState(true);
 
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    password: '',
+  const [form, setForm] = useState(() => {
+    let savedEmail = '';
+    try {
+      savedEmail = localStorage.getItem('sz-remember-email') || '';
+    } catch {
+      savedEmail = '';
+    }
+    return {
+      name: '',
+      email: savedEmail,
+      phone: '',
+      password: '',
+      confirmPassword: '',
+      code: '',
+      newPassword: '',
+    };
   });
 
   const cardRef = useRef(null);
@@ -45,6 +56,7 @@ export default function AuthPage({
   useEffect(() => {
     setMode(initialMode);
     setError('');
+    setInfoBanner('');
   }, [initialMode]);
 
   useEffect(() => {
@@ -55,138 +67,176 @@ export default function AuthPage({
       {
         y: 0,
         opacity: 1,
-        duration: 0.45,
+        duration: 0.4,
         ease: 'power2.out',
         clearProps: 'transform,opacity',
       }
     );
   }, [mode]);
 
+  const getPwStrength = (pw = '') => {
+    if (!pw) return { label: '', score: 0 };
+    let score = 0;
+    if (pw.length >= 6) score += 1;
+    if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+    if (/\d/.test(pw)) score += 1;
+    if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 10) score += 1;
+    const labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
+    return { label: labels[score] || 'Weak', score };
+  };
+
+  const activePw = mode === 'forgot' ? form.newPassword : form.password;
+  const pwStrength = getPwStrength(activePw);
+
+  const rememberUserEmail = (email) => {
+    try {
+      if (rememberEmail) localStorage.setItem('sz-remember-email', email);
+      else localStorage.removeItem('sz-remember-email');
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInfoBanner('');
 
     const email = form.email.trim().toLowerCase();
-    const password = form.password;
-
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       setError('Please enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (mode === 'signup') {
-      if (!form.name.trim()) {
-        setError('Please enter your full name.');
-        return;
-      }
-      const cleanPhone = form.phone.replace(/\D/g, '');
-      if (cleanPhone.length !== 10) {
-        setError('Please enter a valid 10-digit mobile number.');
-        return;
-      }
-    }
 
     setLoading(true);
     try {
+      if (mode === 'otp') {
+        if (!otpSent) {
+          const res = await apiRequest('/auth/send-otp', {
+            method: 'POST',
+            body: { email },
+          });
+          setOtpSent(true);
+          setInfoBanner(res.message || `6-digit OTP sent to ${email}`);
+          notify?.(`OTP sent to ${email}`);
+        } else {
+          const res = await apiRequest('/auth/verify-otp', {
+            method: 'POST',
+            body: { email, code: form.code.trim() },
+          });
+          rememberUserEmail(email);
+          onAuthSuccess({ ...res.user, token: res.token });
+          notify?.('Signed in via Email OTP!');
+          go('Home');
+        }
+        return;
+      }
+
+      if (mode === 'forgot') {
+        if (!resetSent) {
+          const res = await apiRequest('/auth/forgot-password', {
+            method: 'POST',
+            body: { email },
+          });
+          setResetSent(true);
+          setInfoBanner(res.message || `Password reset code sent to ${email}`);
+          notify?.(`Reset code sent to ${email}`);
+        } else {
+          if (form.newPassword.length < 6) {
+            setError('New password must be at least 6 characters.');
+            return;
+          }
+          const res = await apiRequest('/auth/reset-password', {
+            method: 'POST',
+            body: {
+              email,
+              code: form.code.trim(),
+              newPassword: form.newPassword,
+            },
+          });
+          notify?.(res.message || 'Password updated! Please sign in.');
+          setResetSent(false);
+          setForm((f) => ({ ...f, code: '', newPassword: '', password: '' }));
+          setMode('login');
+          setInfoBanner('Password updated successfully. Sign in with your new password.');
+        }
+        return;
+      }
+
       if (mode === 'signup') {
         const cleanPhone = form.phone.replace(/\D/g, '');
+        if (!form.name.trim()) {
+          setError('Please enter your full name.');
+          return;
+        }
+        if (cleanPhone.length !== 10) {
+          setError('Please enter a valid 10-digit mobile number.');
+          return;
+        }
+        if (!signupOtpSent) {
+          const res = await apiRequest('/auth/send-signup-otp', {
+            method: 'POST',
+            body: {
+              name: form.name.trim(),
+              email,
+              phone: cleanPhone,
+            },
+          });
+          setSignupOtpSent(true);
+          setInfoBanner(res.message || `6-digit verification OTP sent to ${email}`);
+          notify?.(`OTP sent to ${email}`);
+          return;
+        }
+        if (form.code.trim().length !== 6) {
+          setError('Please enter the 6-digit OTP sent to your email.');
+          return;
+        }
+        if (form.password.length < 6) {
+          setError('Password must be at least 6 characters.');
+          return;
+        }
+        if (form.password !== form.confirmPassword) {
+          setError('Password and Confirm Password do not match.');
+          return;
+        }
         const res = await apiRequest('/auth/register', {
           method: 'POST',
           body: {
             name: form.name.trim(),
             email,
             phone: cleanPhone,
-            password,
+            password: form.password,
+            code: form.code.trim(),
           },
         });
+        rememberUserEmail(email);
         onAuthSuccess({ ...res.user, token: res.token });
-        notify('Account created! Welcome to StyleZora.');
-        go('My Profile');
+        notify?.('Account verified & created! Welcome email sent.');
+        go('Home');
       } else {
+        const password = form.password;
+        if (password.length < 6) {
+          setError('Password must be at least 6 characters.');
+          return;
+        }
         const res = await apiRequest('/auth/login', {
           method: 'POST',
           body: { email, password },
         });
+        rememberUserEmail(email);
         onAuthSuccess({ ...res.user, token: res.token });
-        notify('Welcome back to StyleZora!');
-        go('My Profile');
+        notify?.('Signed in! Security alert sent to your email.');
+        go('Home');
       }
     } catch (err) {
-      // Graceful local account support if backend server is offline
-      if (err.message === 'Failed to fetch') {
-        const users = readLocalUsers();
-        if (mode === 'signup') {
-          if (users.some((u) => u.email === email)) {
-            setError('An account with this email already exists.');
-            setLoading(false);
-            return;
-          }
-          const cleanPhone = form.phone.replace(/\D/g, '');
-          const newUser = {
-            name: form.name.trim(),
-            email,
-            phone: cleanPhone,
-            password,
-            role: 'customer',
-          };
-          localStorage.setItem('sz-users', JSON.stringify([newUser, ...users]));
-          onAuthSuccess({
-            name: newUser.name,
-            email: newUser.email,
-            phone: newUser.phone,
-            role: 'customer',
-          });
-          notify('Account created! Welcome to StyleZora.');
-          go('My Profile');
-        } else {
-          const isDemoCustomer =
-            email === 'customer@stylezora.demo' && password === 'Customer@123';
-          const matched = users.find(
-            (u) => u.email === email && u.password === password
-          );
-          if (isDemoCustomer) {
-            onAuthSuccess({
-              name: 'StyleZora Member',
-              email,
-              phone: '9000000000',
-              role: 'customer',
-            });
-            notify('Signed in as Demo Customer!');
-            go('My Profile');
-          } else if (matched) {
-            onAuthSuccess({
-              name: matched.name,
-              email: matched.email,
-              phone: matched.phone,
-              role: 'customer',
-            });
-            notify(`Welcome back, ${matched.name}!`);
-            go('My Profile');
-          } else {
-            setError(
-              'Wrong email or password. Try creating an account or use Demo Login.'
-            );
-          }
-        }
-      } else {
-        setError(err.message);
-      }
+      setError(
+        err?.message === 'Failed to fetch'
+          ? 'Unable to connect to authentication server. Please try again.'
+          : err?.message || 'Authentication failed. Check your details.'
+      );
     } finally {
       setLoading(false);
     }
-  };
-
-  const fillDemoCustomer = () => {
-    setMode('login');
-    setError('');
-    setForm((f) => ({
-      ...f,
-      email: 'customer@stylezora.demo',
-      password: 'Customer@123',
-    }));
   };
 
   return (
@@ -210,12 +260,10 @@ export default function AuthPage({
                 off your first rental
               </li>
               <li>
-                <CheckCircle2 size={14} /> ₹0 Security Deposit &amp; free 48h
-                express delivery
+                <CheckCircle2 size={14} /> Sign in with Password or 6-digit Email OTP
               </li>
               <li>
-                <CheckCircle2 size={14} /> Track bookings, save wishlist &amp;
-                manage returns
+                <CheckCircle2 size={14} /> Instant login alerts &amp; password reset emails
               </li>
             </ul>
           </div>
@@ -223,7 +271,7 @@ export default function AuthPage({
 
         {/* Right Form Card */}
         <div className="auth-card" ref={cardRef}>
-          <div className="auth-tabs" role="tablist">
+          <div className="auth-tabs auth-tabs-3" role="tablist">
             <button
               type="button"
               role="tab"
@@ -231,10 +279,25 @@ export default function AuthPage({
               className={mode === 'login' ? 'active' : ''}
               onClick={() => {
                 setMode('login');
-                go('Login');
+                setError('');
+                setInfoBanner('');
               }}
             >
               Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'otp'}
+              className={mode === 'otp' ? 'active' : ''}
+              onClick={() => {
+                setMode('otp');
+                setOtpSent(false);
+                setError('');
+                setInfoBanner('');
+              }}
+            >
+              Email OTP
             </button>
             <button
               type="button"
@@ -243,7 +306,9 @@ export default function AuthPage({
               className={mode === 'signup' ? 'active' : ''}
               onClick={() => {
                 setMode('signup');
-                go('Sign Up');
+                setSignupOtpSent(false);
+                setError('');
+                setInfoBanner('');
               }}
             >
               Create Account
@@ -252,16 +317,32 @@ export default function AuthPage({
 
           <div className="auth-head">
             <h1>
-              {mode === 'login' ? 'Welcome Back' : 'Join StyleZora Privé'}
+              {mode === 'login'
+                ? 'Welcome Back'
+                : mode === 'otp'
+                ? 'Sign In via Email OTP'
+                : mode === 'forgot'
+                ? 'Reset Your Password'
+                : 'Join StyleZora Privé'}
             </h1>
             <p>
               {mode === 'login'
-                ? 'Sign in to access your bookings, wishlist, and saved addresses.'
-                : 'Create your free customer account in seconds.'}
+                ? 'Sign in with your password — a confirmation email is sent on every login.'
+                : mode === 'otp'
+                ? 'Receive a 6-digit one-time verification code directly in your email.'
+                : mode === 'forgot'
+                ? 'Enter your email to receive a 6-digit password reset code.'
+                : 'Create your StyleZora customer account in seconds.'}
             </p>
           </div>
 
           {error && <p className="form-error">{error}</p>}
+          {infoBanner && (
+            <div className="sz-auth-info-banner">
+              <MailCheck size={15} />
+              <span>{infoBanner}</span>
+            </div>
+          )}
 
           <form className="auth-form" onSubmit={handleSubmit}>
             {mode === 'signup' && (
@@ -316,32 +397,117 @@ export default function AuthPage({
               </label>
             )}
 
-            <label>
-              Password *
-              <div className="auth-input-wrap">
-                <Lock size={15} />
-                <input
-                  type={showPw ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, password: e.target.value }))
-                  }
-                  placeholder={
-                    mode === 'signup'
-                      ? 'Minimum 6 characters'
-                      : 'Enter your password'
-                  }
-                />
+            {((mode === 'otp' && otpSent) ||
+              (mode === 'forgot' && resetSent) ||
+              (mode === 'signup' && signupOtpSent)) && (
+              <label>
+                6-Digit Verification OTP *
+                <div className="auth-input-wrap">
+                  <KeyRound size={15} />
+                  <input
+                    value={form.code}
+                    maxLength={6}
+                    inputMode="numeric"
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                      }))
+                    }
+                    placeholder="Enter 6-digit OTP from Gmail/Email"
+                  />
+                </div>
+              </label>
+            )}
+
+            {(mode === 'login' ||
+              (mode === 'signup' && signupOtpSent) ||
+              (mode === 'forgot' && resetSent)) && (
+              <label>
+                {mode === 'forgot'
+                  ? 'New Password *'
+                  : mode === 'signup'
+                  ? 'Create Password *'
+                  : 'Password *'}
+                <div className="auth-input-wrap">
+                  <Lock size={15} />
+                  <input
+                    type={showPw ? 'text' : 'password'}
+                    value={mode === 'forgot' ? form.newPassword : form.password}
+                    onChange={(e) =>
+                      setForm((f) =>
+                        mode === 'forgot'
+                          ? { ...f, newPassword: e.target.value }
+                          : { ...f, password: e.target.value }
+                      )
+                    }
+                    placeholder={
+                      mode === 'signup' || mode === 'forgot'
+                        ? 'Minimum 6 characters'
+                        : 'Enter your password'
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="auth-eye-btn"
+                    aria-label={showPw ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPw((v) => !v)}
+                  >
+                    {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {(mode === 'signup' || mode === 'forgot') && activePw && (
+                  <div className="sz-pw-strength">
+                    <div className={`sz-pw-bar s-${pwStrength.score}`}>
+                      <i />
+                    </div>
+                    <span>Password strength: <b>{pwStrength.label}</b></span>
+                  </div>
+                )}
+              </label>
+            )}
+
+            {mode === 'signup' && signupOtpSent && (
+              <label>
+                Confirm Password *
+                <div className="auth-input-wrap">
+                  <Lock size={15} />
+                  <input
+                    type={showPw ? 'text' : 'password'}
+                    value={form.confirmPassword}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, confirmPassword: e.target.value }))
+                    }
+                    placeholder="Re-enter your password"
+                  />
+                </div>
+              </label>
+            )}
+
+            {mode === 'login' && (
+              <div className="sz-auth-opts-row">
+                <label className="sz-remember-chk">
+                  <input
+                    type="checkbox"
+                    checked={rememberEmail}
+                    onChange={(e) => setRememberEmail(e.target.checked)}
+                  />
+                  <span>Remember email</span>
+                </label>
                 <button
                   type="button"
-                  className="auth-eye-btn"
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                  onClick={() => setShowPw((v) => !v)}
+                  className="sz-forgot-link"
+                  onClick={() => {
+                    setMode('forgot');
+                    setResetSent(false);
+                    setError('');
+                    setInfoBanner('');
+                  }}
                 >
-                  {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  Forgot password?
                 </button>
               </div>
-            </label>
+            )}
 
             <button
               type="submit"
@@ -352,33 +518,34 @@ export default function AuthPage({
                 ? 'Please wait...'
                 : mode === 'login'
                 ? 'Sign In to Account'
-                : 'Create Account'}
+                : mode === 'signup'
+                ? signupOtpSent
+                  ? 'Verify OTP & Create Account'
+                  : 'Send Verification OTP to Email'
+                : mode === 'otp'
+                ? otpSent
+                  ? 'Verify OTP & Sign In'
+                  : 'Send OTP to Email'
+                : resetSent
+                ? 'Reset Password'
+                : 'Send Reset Code to Email'}
               <ArrowRight size={15} />
             </button>
           </form>
 
-          {mode === 'login' ? (
-            <div className="auth-footer-switch">
-              <button
-                type="button"
-                className="auth-demo-btn"
-                onClick={fillDemoCustomer}
-              >
-                Fill Demo Customer Credentials
-              </button>
-              <p>
-                New to StyleZora?{' '}
-                <button type="button" onClick={() => go('Sign Up')}>
-                  Create an account →
-                </button>
-              </p>
-            </div>
-          ) : (
+          {mode !== 'login' && (
             <div className="auth-footer-switch">
               <p>
-                Already have an account?{' '}
-                <button type="button" onClick={() => go('Login')}>
-                  Sign in here →
+                Back to{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                    setInfoBanner('');
+                  }}
+                >
+                  Password Sign In →
                 </button>
               </p>
             </div>

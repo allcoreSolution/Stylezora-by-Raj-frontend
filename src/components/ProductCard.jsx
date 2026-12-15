@@ -73,21 +73,30 @@ export default function ProductCard({
       </div>
       <div className="product-info">
         <div className="prod-meta-row">
-          <div className="prod-type">{p.collection}</div>
-          <span className="prod-sizes">{p.sizes.join(' · ')}</span>
+          <div className="prod-type">{p.collection || p.category}</div>
+          <span className="prod-sizes">
+            {(p.sizes || []).slice(0, 4).map((sz) => (
+              <i key={sz}>{sz}</i>
+            ))}
+          </span>
         </div>
         <h3 onClick={() => onSelect(p)}>{p.name}</h3>
-        <div className="rating">
-          <Star size={13} fill="currentColor" /> {p.rating}{' '}
-          <span>({p.reviews} reviews)</span>
+        <div className="prod-rating-row">
+          <div className="rating">
+            <Star size={12} fill="currentColor" />
+            <b>{p.rating || '4.9'}</b>
+            <span>({p.reviews || 42})</span>
+          </div>
+          <span className="prod-deposit-pill">₹0 Deposit</span>
         </div>
         <div className="price-line">
           <b>₹{p.price.toLocaleString('en-IN')}</b>
-          <del>₹{p.mrp.toLocaleString('en-IN')}</del>
-          <small>/ {p.days}</small>
+          {p.mrp > p.price && <del>₹{p.mrp.toLocaleString('en-IN')}</del>}
+          <small>/ {p.days || '3 days'}</small>
         </div>
         <button className="rent-btn" onClick={() => onSelect(p)}>
-          Rent this look <ArrowRight size={14} />
+          <span>Rent this look</span>
+          <ArrowRight size={14} />
         </button>
       </div>
     </article>

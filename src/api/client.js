@@ -9,7 +9,15 @@ export async function apiRequest(path, { method = 'GET', body, token, onUnauthor
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json();
+
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { message: text || `Request failed (${res.status})` };
+  }
+
   if (res.status === 401 && onUnauthorized) onUnauthorized();
   if (!res.ok) throw new Error(data.message || 'Request failed');
   return data;

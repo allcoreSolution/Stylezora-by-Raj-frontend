@@ -38,6 +38,7 @@ export default function BagPage({
   notify,
   go,
   onSelect,
+  renderCard,
 }) {
   const [coupon, setCoupon] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
@@ -106,29 +107,35 @@ export default function BagPage({
               View all looks <ArrowRight size={15} />
             </button>
           </div>
-          <div className="related-grid">
-            {products.slice(0, 4).map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                className="related-card"
-                onClick={() => (onSelect ? onSelect(item) : go('Shop All'))}
-              >
-                <div className="related-photo">
-                  <img src={item.image} alt={item.name} />
-                  <span>{item.tag}</span>
-                </div>
-                <div className="related-info">
-                  <small>{item.collection}</small>
-                  <b>{item.name}</b>
-                  <span>
-                    ₹{item.price.toLocaleString('en-IN')}{' '}
-                    <del>₹{item.mrp.toLocaleString('en-IN')}</del>
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
+          {renderCard ? (
+            <div className="product-grid">
+              {products.slice(0, 4).map(renderCard)}
+            </div>
+          ) : (
+            <div className="related-grid">
+              {products.slice(0, 4).map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className="related-card"
+                  onClick={() => (onSelect ? onSelect(item) : go('Shop All'))}
+                >
+                  <div className="related-photo">
+                    <img src={item.image} alt={item.name} />
+                    <span>{item.tag}</span>
+                  </div>
+                  <div className="related-info">
+                    <small>{item.collection}</small>
+                    <b>{item.name}</b>
+                    <span>
+                      ₹{item.price.toLocaleString('en-IN')}{' '}
+                      <del>₹{item.mrp.toLocaleString('en-IN')}</del>
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     );

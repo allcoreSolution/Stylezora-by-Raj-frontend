@@ -968,34 +968,139 @@ export default function AccountPage({
     if (page === 'My Profile') {
       const displayName = profile.name || 'StyleZora Member';
       const initial = displayName.trim().charAt(0).toUpperCase();
+      const customerKpis = [
+        {
+          label: 'Active & Past Bookings',
+          val: bookings.length,
+          sub: 'View rental history',
+          target: 'My Bookings',
+          icon: ShoppingBag,
+          color: '#b18a51',
+          path: 'M2,20 C14,18 22,12 34,14 C46,16 56,7 72,4',
+        },
+        {
+          label: 'Saved Wishlist',
+          val: saved.length,
+          sub: 'Curated looks',
+          target: 'Wishlist',
+          icon: Heart,
+          color: '#e11d48',
+          path: 'M2,22 C16,17 24,19 36,12 C48,6 58,9 72,5',
+        },
+        {
+          label: 'Saved Addresses',
+          val: addresses.length,
+          sub: 'Express delivery',
+          target: 'Saved Addresses',
+          icon: MapPin,
+          color: '#15803d',
+          path: 'M2,19 C15,15 26,18 38,11 C50,7 60,10 72,4',
+        },
+      ];
       return (
-        <div className="profile-page">
-          <div className="profile-welcome profile-welcome-luxury">
-            <div className="profile-avatar">{initial}</div>
-            <div className="profile-welcome-copy">
-              <p className="eyebrow">
-                <Sparkles size={11} /> STYLEZORA PRIVÉ MEMBER
-              </p>
-              <h2>{displayName}</h2>
-              <p>
-                {profile.email || 'Add your email to sync bookings & receipts'}
-                {profile.phone ? ` · ${profile.phone}` : ''}
-              </p>
-            </div>
-            <div className="profile-stat-pills">
+        <div className="profile-page sz-acc-v2">
+          <div className="sz-acc-hero-v2">
+            <div className="sz-acc-hero-left">
+              <div className="profile-avatar sz-acc-avatar-v2">{initial}</div>
               <div>
-                <b>{bookings.length}</b>
-                <small>Bookings</small>
-              </div>
-              <div>
-                <b>{saved.length}</b>
-                <small>Wishlist</small>
-              </div>
-              <div>
-                <b>{addresses.length}</b>
-                <small>Addresses</small>
+                <span className="sz-acc-prive-pill">
+                  <Sparkles size={11} /> STYLEZORA PRIVÉ MEMBER
+                </span>
+                <h2>{displayName}</h2>
+                <p>
+                  {profile.email || 'Add your email to sync bookings & receipts'}
+                  {profile.phone ? ` · ${profile.phone}` : ''}
+                </p>
               </div>
             </div>
+            <div className="sz-acc-hero-actions">
+              <button
+                type="button"
+                className="adm-cmd-btn"
+                onClick={() => go('Track Order')}
+              >
+                Track Order
+              </button>
+              <button
+                type="button"
+                className="adm-btn-primary"
+                onClick={() => go('Rent')}
+              >
+                Browse Looks <ArrowRight size={13} />
+              </button>
+            </div>
+          </div>
+
+          <div className="sz-acc-kpi-row">
+            {customerKpis.map((k, idx) => {
+              const Icon = k.icon;
+              return (
+                <button
+                  type="button"
+                  key={k.label}
+                  className="adm-kpi-card adm-kpi-link adm-kpi-v3"
+                  onClick={() => go(k.target)}
+                >
+                  <div className="adm-kpi-top-row">
+                    <div
+                      className="sz-acc-kpi-ico"
+                      style={{ color: k.color, background: `${k.color}14` }}
+                    >
+                      <Icon size={16} />
+                    </div>
+                    <span className="adm-kpi-trend-pill">{k.sub}</span>
+                  </div>
+                  <div className="adm-kpi-mid-row">
+                    <div>
+                      <div className="adm-kpi-label">{k.label}</div>
+                      <div className="adm-kpi-val">{k.val}</div>
+                    </div>
+                    <svg className="adm-kpi-spark" viewBox="0 0 74 28" aria-hidden="true">
+                      <defs>
+                        <linearGradient id={`szCustGrad-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={k.color} stopOpacity="0.28" />
+                          <stop offset="100%" stopColor={k.color} stopOpacity="0.01" />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        className="adm-spark-area"
+                        d={`${k.path} L72,26 L2,26 Z`}
+                        fill={`url(#szCustGrad-${idx})`}
+                      />
+                      <path
+                        className="adm-spark-line"
+                        d={k.path}
+                        fill="none"
+                        stroke={k.color}
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        className="adm-spark-pulse"
+                        cx="72"
+                        cy={k.path.split(',').pop()}
+                        r="4.5"
+                        fill={k.color}
+                      />
+                      <circle
+                        cx="72"
+                        cy={k.path.split(',').pop()}
+                        r="2.4"
+                        fill="#fff"
+                        stroke={k.color}
+                        strokeWidth="1.8"
+                      />
+                    </svg>
+                  </div>
+                  <div className="adm-kpi-foot">
+                    <span className="adm-kpi-sub">Quick access</span>
+                    <span className="adm-kpi-goto">
+                      Open <ArrowRight size={11} />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="profile-card">
@@ -1383,12 +1488,15 @@ export default function AccountPage({
   };
 
   return (
-    <div className="wrap page-wrap account-layout">
-      <aside className="account-menu">
-        <div className="account-user">
-          <div>{(profile.name || 'S').trim().charAt(0).toUpperCase()}</div>
+    <div className="wrap page-wrap account-layout sz-account-layout-v2">
+      <aside className="account-menu sz-acc-menu-v2">
+        <div className="account-user sz-acc-user-v2">
+          <div className="sz-acc-side-avatar">
+            {(profile.name || 'S').trim().charAt(0).toUpperCase()}
+          </div>
           <b>{profile.name || 'StyleZora Member'}</b>
           <small>{profile.email || 'Complete your profile'}</small>
+          <span className="sz-acc-side-tier">✦ PRIVÉ MEMBER</span>
         </div>
         {ACCOUNT_NAV.map(([label, target, Icon]) => (
           <button

@@ -143,11 +143,23 @@ function App() {
   const [sizeFilter, setSizeFilter] = useState('All');
   const [colorFilter, setColorFilter] = useState('All');
 
-  const [saved, setSaved] = useState(() => readStorage('sz-wishlist', [3]));
-  const [cart, setCart] = useState(() => readStorage('sz-cart', []));
-  const [bookings, setBookings] = useState(() => readStorage('sz-bookings', []));
+  const [authUser, setAuthUser] = useState(() =>
+    readStorage('sz-auth-user', null)
+  );
+  const userEmail = authUser?.email ? authUser.email.toLowerCase() : '';
+  const uKey = (base, email = userEmail) => (email ? `${base}:${email}` : '');
+
+  const [saved, setSaved] = useState(() =>
+    userEmail ? readStorage(`sz-wishlist:${userEmail}`, []) : []
+  );
+  const [cart, setCart] = useState(() =>
+    userEmail ? readStorage(`sz-cart:${userEmail}`, []) : []
+  );
+  const [bookings, setBookings] = useState(() =>
+    userEmail ? readStorage(`sz-bookings:${userEmail}`, []) : []
+  );
   const [returnRequests, setReturnRequests] = useState(() =>
-    readStorage('sz-returns', [])
+    userEmail ? readStorage(`sz-returns:${userEmail}`, []) : []
   );
   const [returnBooking, setReturnBooking] = useState('');
   const [returnReason, setReturnReason] = useState(
@@ -157,14 +169,17 @@ function App() {
   const [activeReturn, setActiveReturn] = useState('');
 
   const [profile, setProfile] = useState(() =>
-    readStorage('sz-profile', { name: '', email: '', phone: '' })
-  );
-  const [authUser, setAuthUser] = useState(() =>
-    readStorage('sz-auth-user', null)
+    userEmail
+      ? readStorage(`sz-profile:${userEmail}`, {
+          name: authUser?.name || '',
+          email: userEmail,
+          phone: authUser?.phone || '',
+        })
+      : { name: '', email: '', phone: '' }
   );
   const [profileDraft, setProfileDraft] = useState(profile);
   const [addresses, setAddresses] = useState(() =>
-    readStorage('sz-addresses', [])
+    userEmail ? readStorage(`sz-addresses:${userEmail}`, []) : []
   );
   const [addressDraft, setAddressDraft] = useState({
     id: '',
@@ -180,7 +195,7 @@ function App() {
   });
   const [editingAddress, setEditingAddress] = useState(false);
   const [paymentMethods, setPaymentMethods] = useState(() =>
-    readStorage('sz-payment-methods', [])
+    userEmail ? readStorage(`sz-payment-methods:${userEmail}`, []) : []
   );
   const [paymentDraft, setPaymentDraft] = useState({
     id: '',
@@ -212,47 +227,80 @@ function App() {
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
-    localStorage.setItem('sz-wishlist', JSON.stringify(saved));
-  }, [saved]);
+    if (userEmail) localStorage.setItem(uKey('sz-wishlist'), JSON.stringify(saved));
+  }, [saved, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-cart', JSON.stringify(cart));
-  }, [cart]);
+    if (userEmail) localStorage.setItem(uKey('sz-cart'), JSON.stringify(cart));
+  }, [cart, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-bookings', JSON.stringify(bookings));
-  }, [bookings]);
+    if (userEmail) localStorage.setItem(uKey('sz-bookings'), JSON.stringify(bookings));
+  }, [bookings, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-returns', JSON.stringify(returnRequests));
-  }, [returnRequests]);
+    if (userEmail) localStorage.setItem(uKey('sz-returns'), JSON.stringify(returnRequests));
+  }, [returnRequests, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-profile', JSON.stringify(profile));
-  }, [profile]);
+    if (userEmail) localStorage.setItem(uKey('sz-profile'), JSON.stringify(profile));
+  }, [profile, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-addresses', JSON.stringify(addresses));
-  }, [addresses]);
+    if (userEmail) localStorage.setItem(uKey('sz-addresses'), JSON.stringify(addresses));
+  }, [addresses, userEmail]);
   useEffect(() => {
-    localStorage.setItem('sz-payment-methods', JSON.stringify(paymentMethods));
-  }, [paymentMethods]);
+    if (userEmail) localStorage.setItem(uKey('sz-payment-methods'), JSON.stringify(paymentMethods));
+  }, [paymentMethods, userEmail]);
 
   const [liveProducts, setLiveProducts] = useState(products);
+  const [storefrontConfig, setStorefrontConfig] = useState({
+    banners: [],
+    coupons: [
+      { id: 'cp1', code: 'STYLE20', discount: '20% OFF', minOrder: 999, active: true },
+      { id: 'cp2', code: 'WEDDING20', discount: '20% OFF', minOrder: 1999, active: true },
+    ],
+    settings: { storeName: 'StyleZora', expressFee: 0, zeroDeposit: true },
+  });
 
   useEffect(() => {
     let active = true;
-    apiRequest('/products')
-      .then((list) => {
-        if (!active || !Array.isArray(list) || !list.length) return;
-        const map = new Map(products.map((p) => [p.id, p]));
-        list.forEach((p) => {
-          map.set(p.id, { ...(map.get(p.id) || {}), ...p });
+    const syncStorefront = () => {
+      apiRequest('/products')
+        .then((list) => {
+          if (!active || !Array.isArray(list) || !list.length) return;
+          const staticById = new Map(products.map((p) => [p.id, p]));
+          const map = new Map();
+          // Put live backend products first so newly added outfits appear at the top
+          list.forEach((p) => {
+            map.set(p.id, { ...(staticById.get(p.id) || {}), ...p });
+          });
+          products.forEach((p) => {
+            if (!map.has(p.id)) map.set(p.id, p);
+          });
+          setLiveProducts(Array.from(map.values()));
+        })
+        .catch(() => {
+          // fallback to local products when backend is offline
         });
-        setLiveProducts(Array.from(map.values()));
-      })
-      .catch(() => {
-        // fallback to local products when backend is offline
-      });
+
+      apiRequest('/storefront-config')
+        .then((cfg) => {
+          if (!active || !cfg) return;
+          setStorefrontConfig((prev) => ({
+            banners: Array.isArray(cfg.banners) ? cfg.banners : prev.banners,
+            coupons: Array.isArray(cfg.coupons) && cfg.coupons.length ? cfg.coupons : prev.coupons,
+            categories: Array.isArray(cfg.categories) ? cfg.categories : prev.categories || [],
+            settings: cfg.settings && Object.keys(cfg.settings).length ? cfg.settings : prev.settings,
+          }));
+        })
+        .catch(() => {
+          // fallback to default config when backend is offline
+        });
+    };
+
+    syncStorefront();
+    window.addEventListener('focus', syncStorefront);
     return () => {
       active = false;
+      window.removeEventListener('focus', syncStorefront);
     };
-  }, []);
+  }, [location.pathname]);
 
   useEffect(() => {
     const next = resolvePageFromPath(location.pathname);
@@ -275,8 +323,14 @@ function App() {
     setTimeout(() => setToast(''), 2200);
   };
 
-  const toggleSave = (id) =>
+  const toggleSave = (id) => {
+    if (!authUser) {
+      notify('Please sign in to save looks to your wishlist');
+      go('Login');
+      return;
+    }
     setSaved((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+  };
 
   const updateCheckout = (key, value) =>
     setCheckoutData((v) => ({ ...v, [key]: value }));
@@ -302,6 +356,11 @@ function App() {
   };
 
   const addCart = (p = selected) => {
+    if (!authUser) {
+      notify('Please sign in to add outfits to your bag');
+      go('Login');
+      return;
+    }
     if (!startDate) {
       notify('Please choose a delivery date first');
       return;
@@ -327,6 +386,11 @@ function App() {
   };
 
   const rentNow = (p = selected) => {
+    if (!authUser) {
+      notify('Please sign in to rent this look');
+      go('Login');
+      return;
+    }
     let chosenDate = startDate;
     if (
       !chosenDate ||
@@ -384,7 +448,7 @@ function App() {
           (filters['4 days'] && p.days === '4 days') ||
           (filters['7 days'] && p.days === '7 days')
       );
-    }
+    }     
     if (sort === 'Price: Low to High') a.sort((x, y) => x.price - y.price);
     if (sort === 'Price: High to Low') a.sort((x, y) => y.price - x.price);
     if (sort === 'Top Rated') a.sort((x, y) => y.rating - x.rating);
@@ -405,13 +469,28 @@ function App() {
   );
 
   const handleAuthSuccess = (user) => {
+    const email = (user?.email || '').toLowerCase();
     setAuthUser(user);
     localStorage.setItem('sz-auth-user', JSON.stringify(user));
-    const nextProfile = {
-      name: user.name || profile.name || 'StyleZora Member',
-      email: user.email || profile.email || '',
-      phone: user.phone || profile.phone || '',
-    };
+
+    setSaved(email ? readStorage(`sz-wishlist:${email}`, []) : []);
+    setCart(email ? readStorage(`sz-cart:${email}`, []) : []);
+    setBookings(email ? readStorage(`sz-bookings:${email}`, []) : []);
+    setReturnRequests(email ? readStorage(`sz-returns:${email}`, []) : []);
+    setAddresses(email ? readStorage(`sz-addresses:${email}`, []) : []);
+    setPaymentMethods(email ? readStorage(`sz-payment-methods:${email}`, []) : []);
+
+    const nextProfile = email
+      ? readStorage(`sz-profile:${email}`, {
+          name: user.name || 'StyleZora Member',
+          email,
+          phone: user.phone || '',
+        })
+      : {
+          name: user.name || 'StyleZora Member',
+          email: user.email || '',
+          phone: user.phone || '',
+        };
     setProfile(nextProfile);
     setProfileDraft(nextProfile);
   };
@@ -419,11 +498,41 @@ function App() {
   const handleLogout = () => {
     setAuthUser(null);
     localStorage.removeItem('sz-auth-user');
+    setSaved([]);
+    setCart([]);
+    setBookings([]);
+    setReturnRequests([]);
+    setAddresses([]);
+    setPaymentMethods([]);
+    setProfile({ name: '', email: '', phone: '' });
+    setProfileDraft({ name: '', email: '', phone: '' });
     notify('Signed out of StyleZora');
     go('Login');
   };
 
+  const PROTECTED_PAGES = [
+    'Wishlist',
+    'Shopping Bag',
+    'Checkout',
+    'My Profile',
+    'My Bookings',
+    'Returns',
+    'Saved Addresses',
+    'Payment Methods',
+    'Notifications',
+  ];
+
   const renderPage = () => {
+    if (!authUser && PROTECTED_PAGES.includes(page)) {
+      return (
+        <AuthPage
+          initialMode="login"
+          onAuthSuccess={handleAuthSuccess}
+          notify={notify}
+          go={go}
+        />
+      );
+    }
     if (page === 'Login' || page === 'Sign Up') {
       return (
         <AuthPage
@@ -444,6 +553,11 @@ function App() {
           query={query}
           setQuery={setQuery}
           setCategory={setCategory}
+          setPriceCap={setPriceCap}
+          products={liveProducts}
+          storefrontConfig={storefrontConfig}
+          page={page}
+          addCart={addCart}
           go={go}
           notify={notify}
           onSelect={(item) => {
@@ -532,6 +646,7 @@ function App() {
           removeBagItem={removeBagItem}
           notify={notify}
           go={go}
+          renderCard={renderCard}
           onSelect={(item) => {
             setSelected(item);
             go('Product Details');
@@ -556,6 +671,7 @@ function App() {
           paymentMethod={paymentMethod}
           setPaymentMethod={setPaymentMethod}
           setBookings={setBookings}
+          storefrontConfig={storefrontConfig}
           notify={notify}
           go={go}
         />
@@ -617,6 +733,7 @@ function App() {
         setQuery={setQuery}
         category={category}
         setCategory={setCategory}
+        storefrontConfig={storefrontConfig}
         notify={notify}
         go={go}
       />

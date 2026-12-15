@@ -113,7 +113,7 @@ export default function Footer({ go, notify }) {
             </button>
           ))}
           <a
-            href="/portal"
+            href="/vendor"
             style={{
               color: '#d9b77d',
               textDecoration: 'none',
@@ -123,7 +123,7 @@ export default function Footer({ go, notify }) {
               fontWeight: 700,
             }}
           >
-            👑 Admin Portal ↗
+            👑 Vendor Portal ↗
           </a>
         </div>
 
@@ -194,7 +194,7 @@ export default function Footer({ go, notify }) {
         <span>© 2026 STYLEZORA. All rights reserved.</span>
         <span>Rent. Wear. Return. Repeat.</span>
         <a
-          href="/portal"
+          href="/admin"
           style={{
             color: '#c6a16a',
             textDecoration: 'none',
@@ -202,7 +202,7 @@ export default function Footer({ go, notify }) {
             fontWeight: 600,
           }}
         >
-          👑 Operations &amp; Admin Panel
+          👑 Admin Panel
         </a>
         <button
           type="button"

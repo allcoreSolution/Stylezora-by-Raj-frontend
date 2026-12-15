@@ -1,21 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Baby,
+  Check,
   ChevronDown,
+  ChevronRight,
+  Compass,
+  Copy,
   Crown,
   Footprints,
   Gem,
   Heart,
+  HelpCircle,
+  Home,
+  Info,
   Layers,
   MapPin,
   Menu,
   MoreHorizontal,
+  Package,
+  Pause,
+  Play,
+  Ruler,
   Search,
   Shirt,
   ShoppingBag,
   Sparkles,
   Star,
   Tag,
+  TrendingUp,
+  Truck,
   UserRound,
   Watch,
   X,
@@ -29,19 +43,36 @@ const NAV_LINKS = [
   ['List Your Rent', 'List Your Rent'],
 ];
 
-const FASHION_STRIP = [
-  { label: 'For You', cat: 'All', icon: ShoppingBag, badge: 'HOT' },
+const FOR_YOU_ITEM = {
+  label: 'For You',
+  cat: 'All',
+  icon: ShoppingBag,
+  badge: 'HOT',
+};
+
+const MOTION_CATEGORIES = [
   { label: 'Ladies', cat: 'Ladies', icon: Sparkles },
   { label: 'Menswear', cat: 'Menswear', icon: Crown },
   { label: 'Shirts', cat: 'Shirts', icon: Shirt },
   { label: 'Jeans', cat: 'Jeans', icon: Layers },
   { label: 'Kids', cat: 'Kids', icon: Baby },
-  { label: 'Watches', cat: 'Watches', icon: Watch },
-  { label: 'Lehengas', cat: 'Lehengas', icon: Gem },
+  { label: 'Watches', cat: 'Watches', icon: Watch, badge: 'LUXE', badgeTone: 'dark' },
+  { label: 'Lehengas', cat: 'Lehengas', icon: Gem, badge: 'NEW', badgeTone: 'gold' },
   { label: 'Sarees', cat: 'Sarees', icon: Star },
   { label: 'Gowns', cat: 'Gowns', icon: Tag },
   { label: 'Footwear', cat: 'Footwear', icon: Footprints },
   { label: 'Accessories', cat: 'Accessories', icon: Heart },
+];
+
+const TRENDING_SEARCHES = [
+  'Bridal Lehenga',
+  'Luxury Watch',
+  'Designer Saree',
+  'Party Gown',
+
+  
+  'Mens Tuxedo',
+  'Kids Ethnic',
 ];
 
 const POPULAR_CITIES = [
@@ -63,12 +94,17 @@ export default function Header({
   setQuery,
   category = 'All',
   setCategory,
+  storefrontConfig,
   notify,
   go,
 }) {
   const [locOpen, setLocOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [stripPaused, setStripPaused] = useState(false);
+  const [promoCopied, setPromoCopied] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [deliveryLoc, setDeliveryLoc] = useState(() => {
     try {
@@ -79,6 +115,7 @@ export default function Header({
   });
 
   const headerRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -86,11 +123,67 @@ export default function Header({
         setLocOpen(false);
         setMoreOpen(false);
         setAccountOpen(false);
+        setSearchOpen(false);
       }
     };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setLocOpen(false);
+        setMoreOpen(false);
+        setAccountOpen(false);
+        setSearchOpen(false);
+        searchInputRef.current?.blur();
+      } else if (
+        e.key === '/' &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      }
+    };
+    const onScroll = () => setScrolled(window.scrollY > 12);
+
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
+
+  const matchingCategories = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return MOTION_CATEGORIES.slice(0, 6);
+    return MOTION_CATEGORIES.filter((c) => c.label.toLowerCase().includes(q));
+  }, [query]);
+
+  const activeTopCoupon = storefrontConfig?.coupons?.[0] || {
+    code: 'STYLE20',
+    discount: '20% OFF',
+  };
+  const topBanner = storefrontConfig?.banners?.find(
+    (b) => b.slot === 'Top Announcement'
+  );
+
+  const copyPromo = async () => {
+    const code = activeTopCoupon.code || 'STYLE20';
+    try {
+      await navigator.clipboard?.writeText(code);
+    } catch {
+      // ignore clipboard errors
+    }
+    setPromoCopied(true);
+    notify?.(`Promo code ${code} copied to clipboard!`);
+    setTimeout(() => setPromoCopied(false), 2000);
+  };
+
+  const handleCategorySelect = (cat) => {
+    setCategory?.(cat);
+    go('Shop All');
+  };
 
   const saveLoc = (val) => {
     setDeliveryLoc(val);
@@ -105,103 +198,13 @@ export default function Header({
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    setSearchOpen(false);
     go('Shop All');
   };
 
   return (
-    <div className="sz-ecom-head-wrap" ref={headerRef}>
-      {/* Row 1: Top Utility Strip (Brand Switcher + Delivery Location) */}
-      <div className="sz-top-utility">
-        <div className="sz-top-utility-inner">
-          <div className="sz-brand-pills">
-            <button
-              type="button"
-              className={`sz-mode-pill ${page === 'Home' || page === 'Shop All' ? 'active' : ''}`}
-              onClick={() => {
-                setCategory?.('All');
-                go('Home');
-              }}
-            >
-              <span>✦</span> StyleZora
-            </button>
-            <button
-              type="button"
-              className={`sz-mode-pill ${page === 'Curated Collections' ? 'active' : ''}`}
-              onClick={() => go('Curated Collections')}
-            >
-              <span>✦</span> Collections
-            </button>
-            <button
-              type="button"
-              className={`sz-mode-pill ${page === 'List Your Rent' ? 'active' : ''}`}
-              onClick={() => go('List Your Rent')}
-            >
-              <span>✦</span> List &amp; Earn
-            </button>
-          </div>
-
-          <div className="sz-top-promo">
-            GET 20% OFF YOUR FIRST ORDER — USE <b>STYLE20</b>
-          </div>
-
-          <div className="sz-loc-wrap">
-            <button
-              type="button"
-              className="sz-loc-btn"
-              onClick={() => {
-                setLocOpen((v) => !v);
-                setMoreOpen(false);
-                setAccountOpen(false);
-              }}
-            >
-              <MapPin size={13} />
-              <span>
-                {deliveryLoc ? (
-                  <>
-                    Deliver to <b>{deliveryLoc}</b>
-                  </>
-                ) : (
-                  <>
-                    Location not set <b>Select delivery location ›</b>
-                  </>
-                )}
-              </span>
-            </button>
-
-            {locOpen && (
-              <div className="sz-head-popover sz-loc-popover">
-                <b>Choose Delivery Location</b>
-                <form
-                  className="sz-loc-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (pinInput.trim().length >= 4) {
-                      saveLoc(pinInput.trim());
-                      setPinInput('');
-                    }
-                  }}
-                >
-                  <input
-                    placeholder="Enter city or 6-digit PIN"
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)}
-                  />
-                  <button type="submit">Apply</button>
-                </form>
-                <div className="sz-loc-cities">
-                  {POPULAR_CITIES.map((c) => (
-                    <button key={c} type="button" onClick={() => saveLoc(c)}>
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Row 2: Main E-Commerce Header (Logo + Wide Search + Login/More/Wishlist/Cart) */}
+    <div className={`sz-ecom-head-wrap ${scrolled ? 'scrolled' : ''}`} ref={headerRef}>
+      {/* Main E-Commerce Header (Logo + Wide Search + Location/Login/More/Wishlist/Cart) */}
       <header className="site-header sz-ecom-header">
         <div className="sz-ecom-main-row">
           <button
@@ -219,209 +222,313 @@ export default function Header({
             </span>
           </button>
 
-          <form className="sz-ecom-search" onSubmit={handleSearchSubmit}>
-            <Search size={17} />
-            <input
-              value={query}
-              onChange={(e) => setQuery?.(e.target.value)}
-              placeholder="Search for Watches, Shirts, Jeans, Kids, Ladies, Lehengas & More"
-            />
-            {query && (
-              <button
-                type="button"
-                className="sz-search-clear"
-                onClick={() => setQuery?.('')}
-                aria-label="Clear search"
-              >
-                <X size={14} />
+          <button
+            type="button"
+            className={`sz-ecom-act-btn sz-home-pill ${page === 'Home' ? 'active' : ''}`}
+            aria-label="Home"
+            onClick={() => go('Home')}
+            title="Go to Home"
+          >
+            <Home size={16} />
+            <span>Home</span>
+          </button>
+
+          <div className="sz-search-anchor">
+            <form className="sz-ecom-search" onSubmit={handleSearchSubmit}>
+              <Search size={17} />
+              <input
+                ref={searchInputRef}
+                value={query}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setQuery?.(e.target.value);
+                  setSearchOpen(true);
+                }}
+                placeholder="Search lehengas, sherwanis, gowns, watches..."
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="sz-search-clear"
+                  onClick={() => {
+                    setQuery?.('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
+              <button type="submit" className="sz-search-submit">
+                Search
               </button>
+            </form>
+
+            {searchOpen && (
+              <div className="sz-head-popover sz-search-dropdown">
+                <div className="sz-search-sec">
+                  <small className="sz-pop-kicker">
+                    <TrendingUp size={11} /> TRENDING RENTALS
+                  </small>
+                  <div className="sz-search-chips">
+                    {TRENDING_SEARCHES.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        className="sz-search-chip"
+                        onClick={() => {
+                          setQuery?.(term);
+                          setCategory?.('All');
+                          setSearchOpen(false);
+                          go('Shop All');
+                        }}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {matchingCategories.length > 0 && (
+                  <div className="sz-search-sec">
+                    <small className="sz-pop-kicker">
+                      {query.trim() ? 'MATCHING CATEGORIES' : 'POPULAR CATEGORIES'}
+                    </small>
+                    <div className="sz-search-cats">
+                      {matchingCategories.map((c) => {
+                        const CatIcon = c.icon;
+                        return (
+                          <button
+                            key={c.label}
+                            type="button"
+                            className="sz-search-cat-btn"
+                            onClick={() => {
+                              setSearchOpen(false);
+                              handleCategorySelect(c.cat);
+                            }}
+                          >
+                            <CatIcon size={14} />
+                            <span>{c.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
-            <button type="submit" className="sz-search-submit">
-              Search
-            </button>
-          </form>
+          </div>
 
           <div className="sz-ecom-actions">
             <div className="sz-pop-anchor">
               <button
                 type="button"
-                className="sz-ecom-act-btn"
+                className="sz-ecom-act-btn sz-login-pill"
                 onClick={() => {
                   setAccountOpen((v) => !v);
                   setMoreOpen(false);
                   setLocOpen(false);
                 }}
               >
-                <UserRound size={17} />
+                <UserRound size={16} />
                 <span>{authUser ? authUser.name?.split(' ')[0] || 'Account' : 'Login'}</span>
                 <ChevronDown size={13} />
               </button>
               {accountOpen && (
-                <div className="sz-head-popover sz-menu-popover">
-                  {!authUser && (
+                <div className="sz-head-popover sz-account-popover">
+                  <div className="sz-acc-pop-hero">
+                    {authUser ? (
+                      <div className="sz-acc-user-row">
+                        <span className="sz-acc-avatar">
+                          {(authUser.name || authUser.email || 'S')[0].toUpperCase()}
+                        </span>
+                        <div className="sz-acc-user-meta">
+                          <strong>{authUser.name || 'StyleZora Member'}</strong>
+                          <small>{authUser.email}</small>
+                        </div>
+                        <span className="sz-acc-tier">PRIVÉ</span>
+                      </div>
+                    ) : (
+                      <div className="sz-acc-welcome">
+                        <span className="sz-acc-kicker">✦ STYLEZORA</span>
+                        <strong>Welcome to StyleZora</strong>
+                        <small>Choose your account type to continue.</small>
+                      </div>
+                    )}
+                  </div>
+
+                  {!authUser ? (
+                    <div className="sz-acc-menu-list">
+                      <button
+                        type="button"
+                        className="sz-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          go('Login');
+                        }}
+                      >
+                        <span className="sz-acc-ico">
+                          <UserRound size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>Customer Login</b>
+                          <small>Browse and manage your rentals</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </button>
+
+                      <a
+                        href="/vendor"
+                        className="sz-acc-item"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <span className="sz-acc-ico">
+                          <ShoppingBag size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>Vendor Login</b>
+                          <small>Manage store, products and bookings</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </a>
+
+                      <a
+                        href="/delivery"
+                        className="sz-acc-item"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <span className="sz-acc-ico">
+                          <Truck size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>Delivery Partner Login</b>
+                          <small>Manage pickup and delivery tasks</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="sz-acc-menu-list">
+                      <button
+                        type="button"
+                        className="sz-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          go('My Profile');
+                        }}
+                      >
+                        <span className="sz-acc-ico">
+                          <UserRound size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>My Profile</b>
+                          <small>Personal details &amp; saved addresses</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="sz-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          go('My Bookings');
+                        }}
+                      >
+                        <span className="sz-acc-ico">
+                          <Package size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>My Bookings &amp; Orders</b>
+                          <small>Manage rentals, dates &amp; returns</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="sz-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          go('Wishlist');
+                        }}
+                      >
+                        <span className="sz-acc-ico">
+                          <Heart size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>Wishlist</b>
+                          <small>Your saved luxury looks</small>
+                        </span>
+                        {savedCount > 0 ? (
+                          <span className="sz-acc-badge">{savedCount}</span>
+                        ) : (
+                          <ChevronRight size={14} className="sz-acc-arr" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="sz-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          go('Track Your Order');
+                        }}
+                      >
+                        <span className="sz-acc-ico">
+                          <Truck size={15} />
+                        </span>
+                        <span className="sz-acc-text">
+                          <b>Track Your Order</b>
+                          <small>Live dispatch &amp; delivery status</small>
+                        </span>
+                        <ChevronRight size={14} className="sz-acc-arr" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="sz-acc-pop-foot">
                     <button
                       type="button"
-                      className="sz-pop-cta"
                       onClick={() => {
                         setAccountOpen(false);
-                        go('Login');
+                        go('Track Your Order');
                       }}
                     >
-                      Sign In / Create Account
+                      <Truck size={13} /> Track Order
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountOpen(false);
-                      go('My Profile');
-                    }}
-                  >
-                    My Profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountOpen(false);
-                      go('My Bookings');
-                    }}
-                  >
-                    My Bookings &amp; Orders
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountOpen(false);
-                      go('Wishlist');
-                    }}
-                  >
-                    Wishlist ({savedCount || 0})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountOpen(false);
-                      go('Track Your Order');
-                    }}
-                  >
-                    Track Your Order
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="sz-pop-anchor">
-              <button
-                type="button"
-                className="sz-ecom-act-btn"
-                onClick={() => {
-                  setMoreOpen((v) => !v);
-                  setAccountOpen(false);
-                  setLocOpen(false);
-                }}
-              >
-                <MoreHorizontal size={16} />
-                <span>More</span>
-                <ChevronDown size={13} />
-              </button>
-              {moreOpen && (
-                <div className="sz-head-popover sz-menu-popover sz-more-popover">
-                  <small className="sz-pop-kicker">EXPLORE &amp; SERVICES</small>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('Curated Collections');
-                    }}
-                  >
-                    Curated Collections
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('How It Works');
-                    }}
-                  >
-                    How It Works
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('List Your Rent');
-                    }}
-                  >
-                    List Your Outfit &amp; Earn
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('Track Your Order');
-                    }}
-                  >
-                    Track Your Order
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('My Bookings');
-                    }}
-                  >
-                    My Bookings &amp; Returns
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('Size Guide');
-                    }}
-                  >
-                    Size &amp; Fit Guide
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('Help & Support');
-                    }}
-                  >
-                    24x7 Customer Care
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('FAQ');
-                    }}
-                  >
-                    FAQ Center
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      go('About StyleZora');
-                    }}
-                  >
-                    About StyleZora
-                  </button>
-                  <a href="/portal" className="sz-pop-admin-link">
-                    👑 Admin &amp; Vendor Portal
-                  </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        go('Help & Support');
+                      }}
+                    >
+                      <HelpCircle size={13} /> Help &amp; Support
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
 
             <button
               type="button"
-              className="sz-ecom-act-btn sz-cart-btn"
+              className="sz-ecom-act-btn sz-wish-btn"
+              aria-label="Wishlist"
+              onClick={() => go('Wishlist')}
+            >
+              <Heart size={17} />
+              <span>Wishlist</span>
+              {savedCount > 0 && <sup>{savedCount}</sup>}
+            </button>
+
+            <button
+              type="button"
+              className="sz-ecom-act-btn sz-cart-btn sz-cart-pill"
               aria-label="Cart"
               onClick={() => go('Shopping Bag')}
             >
-              <ShoppingBag size={18} />
+              <ShoppingBag size={17} />
               <span>Cart</span>
               {cartCount > 0 && <sup>{cartCount}</sup>}
             </button>
@@ -443,37 +550,6 @@ export default function Header({
           </nav>
         )}
       </header>
-
-      {/* Row 3: Running Motion Fashion Category Icon Strip */}
-      <div className="sz-cat-strip-wrap">
-        <div className="sz-cat-marquee">
-          <div className="sz-cat-track">
-            {[...FASHION_STRIP, ...FASHION_STRIP].map((item, idx) => {
-              const Icon = item.icon;
-              const isActive =
-                (item.cat === 'All' && (page === 'Home' || (page === 'Shop All' && category === 'All'))) ||
-                (item.cat !== 'All' && page === 'Shop All' && category === item.cat);
-              return (
-                <button
-                  key={`${item.label}-${idx}`}
-                  type="button"
-                  className={`sz-cat-strip-item ${isActive ? 'active' : ''}`}
-                  onClick={() => {
-                    setCategory?.(item.cat);
-                    go('Shop All');
-                  }}
-                >
-                  <span className="sz-cat-strip-icon">
-                    <Icon size={17} strokeWidth={1.75} />
-                    {item.badge && <em className="sz-cat-hot">{item.badge}</em>}
-                  </span>
-                  <span className="sz-cat-strip-label">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

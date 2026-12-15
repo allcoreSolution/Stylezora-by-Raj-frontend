@@ -183,57 +183,24 @@ export default function CatalogPage({
         })}
       </div>
 
-      <div className="wrap catalog-layout" id="catalog">
-        <aside className="filters">
+      <div className="wrap catalog-layout sz-catalog-v2" id="catalog">
+        <aside className="filters sz-filters-v2">
           <div className="filter-heading">
             <h3>
-              <SlidersHorizontal size={17} /> Refine your search
+              <SlidersHorizontal size={16} /> Filters
             </h3>
-            <button className="clear-filter" onClick={resetFilters}>
-              Reset
-            </button>
+            {activeChips.length > 0 && (
+              <button className="clear-filter" onClick={resetFilters}>
+                Clear All
+              </button>
+            )}
           </div>
+
           <div>
-            <b>Categories</b>
-            {['All', ...categories].map((c) => {
-              const count =
-                c === 'All'
-                  ? products.length
-                  : products.filter((p) => p.category === c).length;
-              return (
-                <label key={c}>
-                  <input
-                    type="radio"
-                    name="catalog-category"
-                    checked={category === c}
-                    onChange={() => setCategory(c)}
-                  />
-                  <span>{c}</span>
-                  <small className="cat-sidebar-count">{count}</small>
-                </label>
-              );
-            })}
-          </div>
-          <div>
-            <b>Rental duration</b>
-            {['3 days', '4 days', '7 days'].map((c) => (
-              <label key={c}>
-                <input
-                  type="checkbox"
-                  checked={filters[c] || false}
-                  onChange={(e) =>
-                    setFilters((v) => ({ ...v, [c]: e.target.checked }))
-                  }
-                />
-                {c}
-              </label>
-            ))}
-          </div>
-          <div>
-            <b>Rental price</b>
+            <b>Rental Budget</b>
             <div className="price-filter-values">
               <span>₹500</span>
-              <strong>₹{priceCap.toLocaleString('en-IN')}</strong>
+              <strong>Up to ₹{priceCap.toLocaleString('en-IN')}</strong>
             </div>
             <input
               type="range"
@@ -243,13 +210,27 @@ export default function CatalogPage({
               value={priceCap}
               onChange={(e) => setPriceCap(Number(e.target.value))}
             />
+            <div className="filter-chips" style={{ marginTop: 8 }}>
+              {[999, 1999, 2999, 5000].map((cap) => (
+                <button
+                  key={cap}
+                  type="button"
+                  className={priceCap === cap ? 'selected' : ''}
+                  onClick={() => setPriceCap(cap)}
+                >
+                  {cap === 5000 ? 'All' : `≤ ₹${cap.toLocaleString('en-IN')}`}
+                </button>
+              ))}
+            </div>
           </div>
+
           <div>
             <b>Size</b>
             <div className="filter-chips">
               {['All', 'XS', 'S', 'M', 'L', 'XL', 'Free Size'].map((v) => (
                 <button
                   key={v}
+                  type="button"
                   className={sizeFilter === v ? 'selected' : ''}
                   onClick={() => setSizeFilter(v)}
                 >
@@ -258,6 +239,25 @@ export default function CatalogPage({
               ))}
             </div>
           </div>
+
+          <div>
+            <b>Rental Duration</b>
+            <div className="filter-chips">
+              {['3 days', '4 days', '7 days'].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={filters[d] ? 'selected' : ''}
+                  onClick={() =>
+                    setFilters((v) => ({ ...v, [d]: !v[d] }))
+                  }
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div>
             <b>Colour</b>
             <select

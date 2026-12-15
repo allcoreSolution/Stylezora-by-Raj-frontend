@@ -15,8 +15,16 @@ import {
   Pause,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Check,
+  Clock,
+  Copy,
+  Eye,
+  ShoppingBag,
+  X,
+  Zap,
 } from 'lucide-react';
-import { IMG, products, categories } from '../data/products';
+import { IMG, products as staticProducts, categories } from '../data/products';
 import BenefitsStrip from '../components/BenefitsStrip';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -261,15 +269,82 @@ const TESTIMONIALS = [
   },
 ];
 
+const MEGA_CATALOG_MENU = [
+  {
+    id: 'All',
+    label: 'All Catalog',
+    cats: [],
+    desc: 'Every luxury outfit & accessory available for rent',
+  },
+  {
+    id: 'Women',
+    label: 'Women',
+    cats: ['Lehengas', 'Sarees', 'Gowns', 'Anarkalis', 'Ladies', 'Accessories'],
+    desc: 'Bridal lehengas, designer sarees, gowns & western edits',
+  },
+  {
+    id: 'Men',
+    label: 'Men',
+    cats: ['Menswear', 'Shirts', 'Jeans', 'Watches', 'Footwear'],
+    desc: 'Royal sherwanis, tailored shirts, denim & luxury watches',
+  },
+  {
+    id: 'Kids',
+    label: 'Kids',
+    cats: ['Kids'],
+    desc: 'Festive ethnicwear & party outfits for kids',
+  },
+  {
+    id: 'WatchesTech',
+    label: 'Watches & Accessories',
+    cats: ['Watches', 'Accessories'],
+    desc: 'Luxury timepieces, smart wearables & statement jewellery',
+  },
+  {
+    id: 'Ethnic',
+    label: 'Ethnic & Bridal',
+    cats: ['Lehengas', 'Sarees', 'Anarkalis', 'Menswear'],
+    desc: 'Wedding, sangeet, haldi & reception couture',
+  },
+  {
+    id: 'Footwear',
+    label: 'Footwear',
+    cats: ['Footwear'],
+    desc: 'Designer heels, juttis & luxury sneakers',
+  },
+];
+
+const BUDGET_STORES = [
+  { label: 'Under ₹999', sub: 'Everyday & Party', cap: 999, tag: 'BUDGET HIT', tone: 'sand' },
+  { label: 'Under ₹1,999', sub: 'Festive & Sangeet', cap: 1999, tag: 'BEST VALUE', tone: 'gold' },
+  { label: 'Under ₹2,999', sub: 'Bridal & Reception', cap: 2999, tag: 'POPULAR', tone: 'plum' },
+  { label: 'Couture ₹3,000+', sub: 'Designer Archive', cap: 15000, tag: 'LUXE EDIT', tone: 'obsidian' },
+];
+
+const OCCASION_MOODS = [
+  { title: 'Wedding & Bridal', sub: 'Lehengas & Sherwanis', cat: 'Lehengas', img: IMG.lehenga },
+  { title: 'Cocktail Night', sub: 'Gowns & Eveningwear', cat: 'Gowns', img: IMG.gown },
+  { title: 'Haldi & Mehendi', sub: 'Vibrant Festive Looks', cat: 'Anarkalis', img: IMG.blue },
+  { title: 'Reception Glam', sub: 'Sarees & Drapes', cat: 'Sarees', img: IMG.saree },
+  { title: 'Groomsmen Edit', sub: 'Bandhgalas & Suits', cat: 'Menswear', img: IMG.sherwani },
+  { title: 'Luxury Add-ons', sub: 'Watches & Jewellery', cat: 'Watches', img: IMG.watch1 },
+];
+
 export default function HomePage({
   query,
   setQuery,
   setCategory,
+  setPriceCap,
+  products: liveProductsProp,
+  storefrontConfig,
+  page,
+  addCart,
   go,
   notify,
   onSelect,
   renderCard,
 }) {
+  const products = liveProductsProp && liveProductsProp.length ? liveProductsProp : staticProducts;
   const [trendingTab, setTrendingTab] = useState('All');
   const [vipEmail, setVipEmail] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
@@ -277,6 +352,87 @@ export default function HomePage({
   const [reelPlaying, setReelPlaying] = useState(true);
   const [activeLookbook, setActiveLookbook] = useState(null);
   const [lookbookFrame, setLookbookFrame] = useState(0);
+  const [dealSecs, setDealSecs] = useState(5 * 3600 + 42 * 60 + 18);
+  const [forYouCat, setForYouCat] = useState('All');
+  const [showAllForYou, setShowAllForYou] = useState(false);
+  const [colMotionPaused, setColMotionPaused] = useState(false);
+  const [promoCopied, setPromoCopied] = useState(false);
+  const [activeMega, setActiveMega] = useState(null);
+  const [quickView, setQuickView] = useState(null);
+  const [qvSize, setQvSize] = useState('M');
+  const [qvRental, setQvRental] = useState('3 days');
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setDealSecs((s) => (s > 0 ? s - 1 : 6 * 3600));
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const fmtTimer = (total) => {
+    const h = String(Math.floor(total / 3600)).padStart(2, '0');
+    const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const s = String(total % 60).padStart(2, '0');
+    return { h, m, s };
+  };
+  const { h: dh, m: dm, s: ds } = fmtTimer(dealSecs);
+  const flashDeals = [...products]
+    .sort((a, b) => ((b.mrp - b.price) / (b.mrp || 1)) - ((a.mrp - a.price) / (a.mrp || 1)))
+    .slice(0, 12);
+
+  const WOMEN_CATS = ['Ladies', 'Lehengas', 'Sarees', 'Gowns', 'Anarkalis', 'Accessories'];
+  const MENS_CATS = ['Menswear', 'Shirts', 'Jeans', 'Watches', 'Footwear'];
+  const KIDS_CATS = ['Kids'];
+
+  const getCollectionProducts = (colName) => {
+    if (colName === 'All' || colName === 'For You') return products;
+    if (colName === 'Women') return products.filter((p) => WOMEN_CATS.includes(p.category));
+    if (colName === 'Mens') return products.filter((p) => MENS_CATS.includes(p.category));
+    if (colName === 'Kids') return products.filter((p) => KIDS_CATS.includes(p.category));
+    return products.filter((p) => p.category === colName);
+  };
+
+  const makeColStat = (name) => {
+    const list = getCollectionProducts(name);
+    return {
+      name,
+      count: list.length,
+      stockSum: list.reduce((s, p) => s + Number(p.stock || 4), 0),
+    };
+  };
+
+  const availableCollections = [
+    makeColStat('All'),
+    makeColStat('Women'),
+    makeColStat('Mens'),
+    makeColStat('Kids'),
+    ...categories
+      .filter((c) => !['Kids', 'Ladies', 'Menswear'].includes(c))
+      .map((c) => makeColStat(c))
+      .filter((x) => x.count > 0),
+  ];
+
+  const allForYouItems = getCollectionProducts(forYouCat);
+  const forYouItems = showAllForYou ? allForYouItems : allForYouItems.slice(0, 8);
+
+  const activeCoupon = storefrontConfig?.coupons?.[0] || {
+    code: 'STYLE20',
+    discount: '20% OFF',
+  };
+  const topBanner = storefrontConfig?.banners?.find(
+    (b) => b.slot === 'Top Announcement'
+  );
+  const handleCopyCoupon = async () => {
+    const code = activeCoupon.code || 'STYLE20';
+    try {
+      await navigator.clipboard?.writeText(code);
+    } catch {
+      // ignore
+    }
+    setPromoCopied(true);
+    notify?.(`Promo code ${code} copied!`);
+    setTimeout(() => setPromoCopied(false), 2000);
+  };
 
   const pageRef = useRef(null);
   const heroImgRef = useRef(null);
@@ -674,8 +830,9 @@ export default function HomePage({
 
   const trendingItems =
     trendingTab === 'All'
-      ? products.slice(0, 8)
-      : products.filter((p) => p.collection === trendingTab).slice(0, 8);
+      ? products.slice(0, 12)
+      : products.filter((p) => p.collection === trendingTab).slice(0, 12);
+  const moreLuxuryPicks = products.slice(6, 18).length ? products.slice(6, 18) : products.slice(0, 12);
 
   const handleVipSubmit = (e) => {
     e.preventDefault();
@@ -689,12 +846,121 @@ export default function HomePage({
 
   return (
     <div className="home-page" ref={pageRef}>
+      {/* Full Catalog Mega-Nav Bar (Men, Women, Kids, Watches & Accessories, Ethnic...) */}
+      <div
+        className="sz-meganav-wrap"
+        onMouseLeave={() => setActiveMega(null)}
+      >
+        <div className="sz-meganav-bar">
+          {MEGA_CATALOG_MENU.map((m) => {
+            const count =
+              m.id === 'All'
+                ? products.length
+                : products.filter((p) => m.cats.includes(p.category)).length;
+            const isOpen = activeMega?.id === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={`sz-meganav-btn ${isOpen ? 'active' : ''}`}
+                onMouseEnter={() => setActiveMega(m)}
+                onClick={() => {
+                  if (m.id === 'All') {
+                    setCategory('All');
+                    go('Shop All');
+                  } else if (m.cats.length === 1) {
+                    setCategory(m.cats[0]);
+                    go('Shop All');
+                  } else {
+                    setActiveMega(isOpen ? null : m);
+                  }
+                }}
+              >
+                <span>{m.label}</span>
+                <small className="sz-meganav-cnt">{count}</small>
+                {m.cats.length > 0 && <ChevronDown size={13} />}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeMega && (
+          <div className="sz-mega-panel">
+            <div className="sz-mega-inner">
+              <div className="sz-mega-left">
+                <span className="eyebrow">✦ {activeMega.label.toUpperCase()} CATALOG</span>
+                <h3>{activeMega.label}</h3>
+                <p>{activeMega.desc}</p>
+                <div className="sz-mega-cats">
+                  {(activeMega.cats.length ? activeMega.cats : categories).map((catName) => {
+                    const cnt = products.filter((p) => p.category === catName).length;
+                    return (
+                      <button
+                        key={catName}
+                        type="button"
+                        className="sz-mega-cat-chip"
+                        onClick={() => {
+                          setActiveMega(null);
+                          setCategory(catName);
+                          go('Shop All');
+                        }}
+                      >
+                        <span>{catName}</span>
+                        <b>{cnt}</b>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="sz-mega-all-btn"
+                  onClick={() => {
+                    const targetCat = activeMega.cats[0] || 'All';
+                    setActiveMega(null);
+                    setCategory(targetCat);
+                    go('Shop All');
+                  }}
+                >
+                  Explore All {activeMega.label} <ArrowRight size={14} />
+                </button>
+              </div>
+
+              <div className="sz-mega-right">
+                {(activeMega.id === 'All'
+                  ? products
+                  : products.filter((p) => activeMega.cats.includes(p.category))
+                )
+                  .slice(0, 4)
+                  .map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="sz-mega-prod"
+                      onClick={() => {
+                        setActiveMega(null);
+                        onSelect(item);
+                      }}
+                    >
+                      <img src={item.image} alt={item.name} />
+                      <div>
+                        <small>{item.category}</small>
+                        <strong>{item.name}</strong>
+                        <b>₹{item.price.toLocaleString('en-IN')} / {item.days || '3d'}</b>
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Hero */}
-      <section className="hero wrap home-hero">
-        <div className="hero-copy hero-stagger">
-          <p className="eyebrow">
-            <Sparkles size={11} /> THE ART OF DRESSING UP
-          </p>
+      <section className="hero wrap home-hero sz-hero-v2">
+        <div className="hero-copy hero-stagger sz-hero-copy-v2">
+          <span className="sz-hero-badge">
+            <Sparkles size={12} /> INDIA&apos;S LUXURY FASHION &amp; WATCH RENTAL
+          </span>
           <h1>
             Rent Your
             <br />
@@ -705,20 +971,24 @@ export default function HomePage({
             unforgettable celebration—at a fraction of retail.
           </p>
 
-          <div className="search-panel">
-            <Search size={18} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && go('Shop All')}
-              placeholder="Search lehengas, sherwanis, gowns..."
-            />
-            <button onClick={() => go('Shop All')}>Explore</button>
+          <div className="sz-hero-stats">
+            <div className="sz-hero-stat">
+              <strong>500+</strong>
+              <span>Designer Looks</span>
+            </div>
+            <div className="sz-hero-stat">
+              <strong>₹0</strong>
+              <span>Security Deposit</span>
+            </div>
+            <div className="sz-hero-stat">
+              <strong>48h</strong>
+              <span>Express Delivery</span>
+            </div>
           </div>
 
-          <div className="hero-quick-tags">
-            <span>Popular:</span>
-            {QUICK_SEARCHES.map((tag) => (
+          <div className="hero-quick-tags sz-hero-chips-v2">
+            <span>Trending:</span>
+            {[...QUICK_SEARCHES, 'Watches', 'Kids'].map((tag) => (
               <button
                 key={tag}
                 onClick={() => {
@@ -826,6 +1096,163 @@ export default function HomePage({
 
       <BenefitsStrip />
 
+      {/* For You · StyleZora Mode Bar, Coupon & Live Collections Stock Explorer */}
+      <section className="section wrap sz-foryou-sec">
+        <div className="sz-inline-utility-bar">
+          <div className="sz-brand-pills">
+            <button
+              type="button"
+              className={`sz-mode-pill ${page === 'Home' || page === 'Shop All' ? 'active' : ''}`}
+              onClick={() => {
+                setCategory('All');
+                setForYouCat('All');
+              }}
+            >
+              <span>✦</span> StyleZora
+            </button>
+            <button
+              type="button"
+              className={`sz-mode-pill ${page === 'Curated Collections' ? 'active' : ''}`}
+              onClick={() => go('Curated Collections')}
+            >
+              <span>✦</span> Collections
+            </button>
+            <button
+              type="button"
+              className={`sz-mode-pill ${page === 'List Your Rent' ? 'active' : ''}`}
+              onClick={() => go('List Your Rent')}
+            >
+              <span>✦</span> List &amp; Earn
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="sz-top-promo sz-top-promo-btn"
+            onClick={handleCopyCoupon}
+            title={`Click to copy promo code ${activeCoupon.code}`}
+          >
+            <span>
+              {topBanner
+                ? `${topBanner.title.toUpperCase()} — `
+                : `GET ${activeCoupon.discount} YOUR FIRST ORDER — `}
+              USE <b>{activeCoupon.code}</b>
+            </span>
+            {promoCopied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+        </div>
+
+        <div className="sz-foryou-head">
+          <div>
+            <p className="eyebrow">✦ FOR YOU · LIVE COLLECTIONS &amp; STOCK</p>
+            <h2>
+              {forYouCat === 'All'
+                ? `All Available Collections (${forYouItems.length} Styles)`
+                : `${forYouCat} Collection (${forYouItems.length} Styles)`}
+            </h2>
+            <p className="subheading">
+              Pick All, Women, Mens, Kids or any collection to browse all live available stock.
+            </p>
+          </div>
+          <button
+            className="text-link"
+            onClick={() => {
+              if (forYouCat === 'Women') setCategory('Ladies');
+              else if (forYouCat === 'Mens') setCategory('Menswear');
+              else setCategory(forYouCat);
+              go('Shop All');
+            }}
+          >
+            {forYouCat === 'All' ? 'Open full catalog' : `View all ${forYouCat}`} <ArrowRight size={15} />
+          </button>
+        </div>
+
+        <div className="sz-col-motion-wrap" role="tablist" aria-label="Available collections">
+          {/* Pinned All / For You Pill */}
+          <div className="sz-col-fixed">
+            {(() => {
+              const fy = availableCollections[0];
+              const active = forYouCat === 'All';
+              return (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`sz-col-pill ${active ? 'active' : ''}`}
+                  onClick={() => {
+                  setForYouCat('All');
+                  setShowAllForYou(false);
+                }}
+                >
+                  <span className="sz-col-name">✦ All</span>
+                  <span className="sz-col-meta">{fy.count} looks · {fy.stockSum} pcs</span>
+                </button>
+              );
+            })()}
+          </div>
+
+          {/* Continuously Moving Collections Track */}
+          <div className="sz-col-marquee">
+            <div className={`sz-col-track ${colMotionPaused ? 'paused' : ''}`}>
+              {[...availableCollections.slice(1), ...availableCollections.slice(1)].map((col, idx) => {
+                const active = forYouCat === col.name;
+                return (
+                  <button
+                    key={`${col.name}-${idx}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`sz-col-pill ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      setForYouCat(col.name);
+                      setShowAllForYou(false);
+                    }}
+                  >
+                    <span className="sz-col-name">{col.name}</span>
+                    <span className="sz-col-meta">{col.count} looks · {col.stockSum} pcs</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={`sz-cat-motion-toggle ${colMotionPaused ? 'paused' : ''}`}
+            onClick={() => setColMotionPaused((v) => !v)}
+            aria-label={colMotionPaused ? 'Resume collections motion' : 'Pause collections motion'}
+            title={colMotionPaused ? 'Resume motion' : 'Pause motion'}
+          >
+            {colMotionPaused ? <Play size={12} /> : <Pause size={12} />}
+          </button>
+        </div>
+
+        <div className="product-grid trending-medium-grid">
+          {forYouItems.map((item) => (
+            <div key={item.id} className="sz-stock-card-wrap">
+              <span className="sz-stock-badge">
+                {item.stock ?? 4} in stock
+              </span>
+              {renderCard(item)}
+            </div>
+          ))}
+        </div>
+        {allForYouItems.length > 8 && (
+          <div className="home-center-cta" style={{ marginTop: 18 }}>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => setShowAllForYou((v) => !v)}
+            >
+              {showAllForYou
+                ? 'Show fewer styles'
+                : `Show all ${allForYouItems.length} styles`}{' '}
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* Categories */}
       <section className="section wrap">
         <div className="section-heading">
@@ -892,6 +1319,94 @@ export default function HomePage({
         </div>
       </section>
 
+      {/* Flipkart-Style Flash Deals & Live Countdown */}
+      <section className="section wrap sz-deals-sec">
+        <div className="sz-deals-head">
+          <div className="sz-deals-title-wrap">
+            <span className="sz-deals-badge">
+              <Zap size={13} /> FLASH DEALS
+            </span>
+            <div>
+              <h2>Wedding Season Steals</h2>
+              <p>Limited-time rental drops — save up to 75% off retail MRP</p>
+            </div>
+          </div>
+
+          <div className="sz-deals-right">
+            <div className="sz-countdown" aria-label="Deal countdown timer">
+              <Clock size={14} />
+              <span>Ends in</span>
+              <b>{dh}</b>:<b>{dm}</b>:<b>{ds}</b>
+            </div>
+            <button className="btn-dark" onClick={() => go('Shop All')}>
+              View All <ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="product-grid sz-deals-unified-grid">
+          {flashDeals.slice(0, 8).map((item) => (
+            <div key={item.id} className="sz-stock-card-wrap">
+              <button
+                type="button"
+                className="sz-qv-float-btn"
+                onClick={() => {
+                  setQuickView(item);
+                  setQvSize(item.sizes?.[0] || 'M');
+                  setQvRental(item.days || '3 days');
+                }}
+                title="Quick View"
+              >
+                <Eye size={13} /> Quick View
+              </button>
+              {renderCard(item)}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Shop by Budget (Price Store) */}
+      <section className="section wrap sz-budget-sec">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">SMART PRICE STORE</p>
+            <h2>Shop by Budget</h2>
+          </div>
+          <button
+            className="text-link"
+            onClick={() => {
+              setPriceCap?.(15000);
+              setCategory('All');
+              go('Shop All');
+            }}
+          >
+            All price ranges <ArrowRight size={14} />
+          </button>
+        </div>
+
+        <div className="sz-budget-grid">
+          {BUDGET_STORES.map((b) => (
+            <button
+              key={b.label}
+              type="button"
+              className={`sz-budget-card tone-${b.tone}`}
+              onClick={() => {
+                setCategory('All');
+                setPriceCap?.(b.cap);
+                go('Shop All');
+              }}
+            >
+              <span className="sz-budget-tag">{b.tag}</span>
+              <strong>{b.label}</strong>
+              <small>{b.sub}</small>
+              <span className="sz-budget-go">
+                Explore <ArrowRight size={13} />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* Trending */}
       <section className="section collection-section">
         <div className="wrap">
@@ -929,6 +1444,39 @@ export default function HomePage({
               <ArrowRight size={15} />
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Shop by Occasion Mood Grid */}
+      <section className="section wrap sz-occasion-sec">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">DRESS FOR THE MOMENT</p>
+            <h2>Shop by Occasion</h2>
+          </div>
+          <button className="text-link" onClick={() => go('Curated Collections')}>
+            Curated edits <ArrowRight size={14} />
+          </button>
+        </div>
+
+        <div className="sz-occasion-grid">
+          {OCCASION_MOODS.map((occ) => (
+            <button
+              key={occ.title}
+              type="button"
+              className="sz-occasion-card"
+              onClick={() => {
+                setCategory(occ.cat);
+                go('Shop All');
+              }}
+            >
+              <img src={occ.img} alt={occ.title} loading="lazy" />
+              <div className="sz-occasion-ov">
+                <strong>{occ.title}</strong>
+                <small>{occ.sub}</small>
+              </div>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -1010,123 +1558,98 @@ export default function HomePage({
       </section>
 
       {/* Editorial Split with Video-Style Multi-Image Reel */}
-      <section className="editorial wrap home-editorial">
-        <div className="editorial-copy">
-          <p className="eyebrow">THE STYLEZORA WAY</p>
-          <h2>
-            Big moments.
-            <br />
-            <em>Smarter wardrobes.</em>
-          </h2>
-          <p>
-            Wear the designer look you love, for the moments that matter. Zero
-            wardrobe clutter, zero dry-cleaning hassle—just exceptional style.
-          </p>
-          <div className="editorial-stats">
-            <div>
-              <strong className="stat-counter" data-target="70" data-suffix="%">
-                70%
-              </strong>
-              <span>Savings vs retail MRP</span>
-            </div>
-            <div>
-              <strong className="stat-counter" data-target="48" data-suffix="h">
-                48h
-              </strong>
-              <span>Express delivery</span>
-            </div>
-            <div>
-              <strong className="stat-counter" data-target="100" data-suffix="%">
-                100%
-              </strong>
-              <span>Sanitised &amp; steamed</span>
-            </div>
-          </div>
-          <button className="btn-dark" onClick={() => go('How It Works')}>
-            How renting works <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="editorial-reel">
-          <div className="reel-stage">
-            <img
-              ref={reelImgRef}
-              key={currentReel.id}
-              src={currentReel.img}
-              alt={currentReel.title}
-              onError={(e) => {
-                if (e.currentTarget.src !== IMG.hero)
-                  e.currentTarget.src = IMG.hero;
-              }}
-            />
-            <div className="reel-progress-track">
-              <span ref={reelBarRef} />
-            </div>
-
-            <div className="reel-top-bar">
-              <span className="reel-live-pill">
-                <i /> REEL · 0{reelIdx + 1} / 0{REEL_SLIDES.length}
-              </span>
-              <div className="reel-controls">
-                <button
-                  type="button"
-                  aria-label="Previous look"
-                  onClick={() =>
-                    setReelIdx(
-                      (i) => (i - 1 + REEL_SLIDES.length) % REEL_SLIDES.length
-                    )
-                  }
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={reelPlaying ? 'Pause reel' : 'Play reel'}
-                  onClick={() => setReelPlaying((v) => !v)}
-                >
-                  {reelPlaying ? <Pause size={13} /> : <Play size={13} />}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next look"
-                  onClick={() =>
-                    setReelIdx((i) => (i + 1) % REEL_SLIDES.length)
-                  }
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div className="reel-caption" ref={reelCaptionRef}>
-              <div>
-                <small>{currentReel.tag}</small>
-                <h3>{currentReel.title}</h3>
-                <span>₹{currentReel.price.toLocaleString('en-IN')} / rental</span>
-              </div>
-              <button
-                type="button"
-                className="reel-rent-btn"
-                onClick={() =>
-                  currentReelProduct && onSelect(currentReelProduct)
-                }
-              >
-                Rent look <ArrowRight size={13} />
-              </button>
-            </div>
+      {/* THE STYLEZORA WAY — Dark Luxury Motion Showcase */}
+      <section className="wrap sz-way-wrap">
+        <div className="sz-way-v3">
+          <div className="sz-way-head">
+            <span className="sz-way-pill">✦ THE STYLEZORA WAY</span>
+            <h2>
+              Big moments. <em>Smarter wardrobes.</em>
+            </h2>
+            <p>
+              Wear couture you love for every celebration—zero wardrobe clutter,
+              zero dry-cleaning hassle, and instant doorstep delivery.
+            </p>
           </div>
 
-          <div className="reel-thumbs">
-            {REEL_SLIDES.map((s, idx) => (
-              <button
-                type="button"
-                key={s.id}
-                className={idx === reelIdx ? 'active' : ''}
-                onClick={() => setReelIdx(idx)}
-              >
-                <img src={s.img} alt={s.title} />
-              </button>
+          <div className="sz-way-cards">
+            {[
+              {
+                num: '01',
+                stat: '70% OFF',
+                title: 'vs Retail MRP',
+                desc: 'Rent ₹10,000+ designer couture starting under ₹1,499.',
+              },
+              {
+                num: '02',
+                stat: '48 Hours',
+                title: 'Express Delivery',
+                desc: 'Delivered steam-pressed & ready to wear at your doorstep.',
+              },
+              {
+                num: '03',
+                stat: '₹0 Deposit',
+                title: 'Zero Security Hold',
+                desc: 'No heavy deposits—celebrate freely and return with ease.',
+              },
+              {
+                num: '04',
+                stat: '100% Pure',
+                title: '5-Stage Hygiene',
+                desc: 'Eco dry-cleaned, sanitised & sealed in luxury garment bags.',
+              },
+            ].map((card) => (
+              <div className="sz-way-card" key={card.num}>
+                <div className="sz-way-card-top">
+                  <span>{card.num}</span>
+                  <Sparkles size={14} />
+                </div>
+                <strong>{card.stat}</strong>
+                <b>{card.title}</b>
+                <p>{card.desc}</p>
+              </div>
             ))}
+          </div>
+
+          {/* Continuous Smooth Motion Runway Strip */}
+          <div className="sz-way-marquee">
+            <div className="sz-way-track">
+              {[...REEL_SLIDES, ...REEL_SLIDES].map((s, idx) => {
+                const prod = products.find((p) => p.id === s.id);
+                return (
+                  <button
+                    key={`${s.id}-${idx}`}
+                    type="button"
+                    className="sz-way-slide"
+                    onClick={() => prod && onSelect(prod)}
+                  >
+                    <img src={s.img} alt={s.title} />
+                    <div>
+                      <small>{s.tag}</small>
+                      <strong>{s.title}</strong>
+                      <span>Rent ₹{s.price.toLocaleString('en-IN')} →</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="sz-way-ctas">
+            <button
+              type="button"
+              className="sz-way-btn-gold"
+              onClick={() => go('How It Works')}
+            >
+              How Renting Works <ArrowRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="sz-way-btn-ghost"
+              onClick={() => go('Shop All')}
+            >
+              Explore Full Catalog <ArrowRight size={15} />
+            </button>
           </div>
         </div>
       </section>
@@ -1287,6 +1810,25 @@ export default function HomePage({
         </div>
       </section>
 
+      {/* More Designer Looks Grid Below */}
+      <section className="section wrap">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">FRESH FROM THE ARCHIVE</p>
+            <h2>More Designer Looks to Rent</h2>
+            <p className="subheading">
+              Explore watches, menswear, sarees, footwear &amp; celebration edits.
+            </p>
+          </div>
+          <button className="text-link" onClick={() => go('Shop All')}>
+            View full catalog <ArrowRight size={14} />
+          </button>
+        </div>
+        <div className="product-grid trending-medium-grid">
+          {moreLuxuryPicks.map(renderCard)}
+        </div>
+      </section>
+
       {/* VIP Privé CTA Banner */}
       <section className="wrap">
         <div className="vip-banner">
@@ -1327,6 +1869,107 @@ export default function HomePage({
           </div>
         </div>
       </section>
+
+      {/* Quick View Modal */}
+      {quickView && (
+        <div className="sz-qv-backdrop" onClick={() => setQuickView(null)}>
+          <div className="sz-qv-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="sz-qv-close"
+              aria-label="Close quick view"
+              onClick={() => setQuickView(null)}
+            >
+              <X size={18} />
+            </button>
+            <div className="sz-qv-grid">
+              <div className="sz-qv-img">
+                <img src={quickView.image} alt={quickView.name} />
+                {quickView.tag && <span className="tag">{quickView.tag}</span>}
+              </div>
+              <div className="sz-qv-body">
+                <small className="eyebrow">{quickView.category}</small>
+                <h3>{quickView.name}</h3>
+                <div className="sz-qv-price-row">
+                  <b>₹{quickView.price.toLocaleString('en-IN')}</b>
+                  {quickView.mrp > quickView.price && (
+                    <>
+                      <del>₹{quickView.mrp.toLocaleString('en-IN')}</del>
+                      <span className="sz-qv-save">
+                        Save ₹{(quickView.mrp - quickView.price).toLocaleString('en-IN')}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="sz-qv-desc">
+                  {quickView.desc || 'Steam-sanitized designer rental with zero security deposit & free doorstep pickup.'}
+                </p>
+
+                <div className="sz-qv-opt">
+                  <label>Select Size</label>
+                  <div className="sz-qv-pills">
+                    {(quickView.sizes || ['S', 'M', 'L', 'XL']).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        className={qvSize === sz ? 'active' : ''}
+                        onClick={() => setQvSize(sz)}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sz-qv-opt">
+                  <label>Rental Duration</label>
+                  <div className="sz-qv-pills">
+                    {['3 days', '5 days', '7 days'].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={qvRental === d ? 'active' : ''}
+                        onClick={() => setQvRental(d)}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sz-qv-actions">
+                  <button
+                    type="button"
+                    className="btn-dark"
+                    onClick={() => {
+                      addCart?.(
+                        quickView,
+                        qvSize,
+                        qvRental,
+                        new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0]
+                      );
+                      setQuickView(null);
+                    }}
+                  >
+                    <ShoppingBag size={15} /> Add to Bag
+                  </button>
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => {
+                      const target = quickView;
+                      setQuickView(null);
+                      onSelect(target);
+                    }}
+                  >
+                    Full Details <ArrowRight size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

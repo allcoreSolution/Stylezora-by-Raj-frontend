@@ -61,12 +61,14 @@ export default function CheckoutPage({
   paymentMethod,
   setPaymentMethod,
   setBookings,
+  storefrontConfig,
   notify,
   go,
 }) {
   const [locating, setLocating] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState('');
+  const [appliedCouponObj, setAppliedCouponObj] = useState(null);
   const [upiId, setUpiId] = useState('');
   const [cardInfo, setCardInfo] = useState({ name: '', number: '', exp: '' });
   const [deliverySlot, setDeliverySlot] = useState(DELIVERY_SLOTS[0]);
@@ -104,8 +106,24 @@ export default function CheckoutPage({
     (s, p) => s + (p.mrp || p.price) * (p.qty || 1),
     0
   );
-  const discount = appliedPromo ? Math.round(subtotal * 0.2) : 0;
-  const total = Math.max(0, subtotal - discount);
+  const activeCoupons =
+    storefrontConfig?.coupons?.length
+      ? storefrontConfig.coupons
+      : [
+          { id: 'cp1', code: 'STYLE20', discount: '20% OFF', minOrder: 999 },
+          { id: 'cp2', code: 'WEDDING20', discount: '20% OFF', minOrder: 1999 },
+        ];
+  const calcDiscount = () => {
+    if (!appliedPromo) return 0;
+    const discStr = appliedCouponObj?.discount || '20% OFF';
+    const pctMatch = discStr.match(/(\d+)\s*%/);
+    if (pctMatch) return Math.round(subtotal * (Number(pctMatch[1]) / 100));
+    const flatMatch = discStr.match(/(\d+)/);
+    return flatMatch ? Math.min(subtotal, Number(flatMatch[1])) : Math.round(subtotal * 0.2);
+  };
+  const discount = calcDiscount();
+  const expressFee = Number(storefrontConfig?.settings?.expressFee || 0);
+  const total = Math.max(0, subtotal - discount + expressFee);
   const totalSavings = Math.max(0, mrpTotal - total);
 
   const handleDetectLocation = async () => {
@@ -146,12 +164,18 @@ export default function CheckoutPage({
 
   const applyPromoCode = (codeRaw) => {
     const code = String(codeRaw || '').trim().toUpperCase();
-    if (code === 'STYLE20' || code === 'WEDDING20') {
-      setAppliedPromo(code);
-      setPromoInput(code);
-      notify(`${code} applied! 20% off your rental.`);
+    const found = activeCoupons.find((c) => c.code.toUpperCase() === code);
+    if (found) {
+      if (found.minOrder && subtotal < Number(found.minOrder)) {
+        notify(`Minimum order ₹${Number(found.minOrder).toLocaleString('en-IN')} required for ${code}.`);
+        return;
+      }
+      setAppliedPromo(found.code);
+      setAppliedCouponObj(found);
+      setPromoInput(found.code);
+      notify(`${found.code} applied! (${found.discount})`);
     } else {
-      notify('Try STYLE20 or WEDDING20 for 20% off.');
+      notify(`Invalid coupon. Try ${activeCoupons.map((c) => c.code).slice(0, 2).join(' or ')}.`);
     }
   };
 
@@ -683,12 +707,11 @@ export default function CheckoutPage({
 
           <div className="checkout-quick-coupons">
             <span>Quick apply:</span>
-            <button type="button" onClick={() => applyPromoCode('STYLE20')}>
-              STYLE20 (20% OFF)
-            </button>
-            <button type="button" onClick={() => applyPromoCode('WEDDING20')}>
-              WEDDING20
-            </button>
+            {activeCoupons.slice(0, 3).map((c) => (
+              <button key={c.id || c.code} type="button" onClick={() => applyPromoCode(c.code)}>
+                {c.code} ({c.discount})
+              </button>
+            ))}
           </div>
 
           <div className="bag-summary-rows">
@@ -710,7 +733,7 @@ export default function CheckoutPage({
             )}
             <p>
               <span>Express Delivery &amp; Pickup</span>
-              <b className="free-label">FREE</b>
+              <b className="free-label">{expressFee > 0 ? `₹${expressFee}` : 'FREE'}</b>
             </p>
             <p>
               <span>Security Deposit</span>

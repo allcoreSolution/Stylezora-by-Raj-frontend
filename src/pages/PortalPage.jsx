@@ -12,7 +12,9 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  Download,
   ExternalLink,
+  History,
   Home,
   Image as ImageIcon,
   IndianRupee,
@@ -45,6 +47,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import PortalExtraTabs from '../components/PortalExtraTabs';
+import AdmKpiCard from '../components/AdmKpiCard';
 import {
   DEFAULT_BANNERS,
   DEFAULT_CATEGORIES,
@@ -61,22 +64,16 @@ const ROLES_INFO = [
   {
     role: 'admin',
     title: '👑 Admin (Full Access)',
-    email: 'admin@stylezora.demo',
-    pass: 'Admin@123',
     desc: 'Full control over orders, catalog, returns, partner listings & revenue',
   },
   {
     role: 'vendor',
     title: '🏷️ Vendor / Boutique',
-    email: 'vendor@stylezora.demo',
-    pass: 'Vendor@123',
     desc: 'Manage garment prep, outfit orders, add new dresses',
   },
   {
     role: 'delivery',
     title: '🚚 Delivery Partner',
-    email: 'delivery@stylezora.demo',
-    pass: 'Delivery@123',
     desc: 'Doorstep dispatch, live customer address, pickup & delivery updates',
   },
 ];
@@ -118,19 +115,69 @@ const nice = (s = '') =>
   s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const rs = (n = 0) => '₹' + Number(n).toLocaleString('en-IN');
 
-export default function PortalPage() {
+export default function PortalPage({ portalMode = 'all' }) {
+  const sessionKey = portalMode === 'all' ? 'sz-portal' : `sz-portal-${portalMode}`;
+  const defaultRoleInfo =
+    ROLES_INFO.find((r) => r.role === portalMode) || ROLES_INFO[0];
+  const visibleRoles =
+    portalMode === 'all'
+      ? ROLES_INFO
+      : ROLES_INFO.filter((r) => r.role === portalMode);
+
+  const mergeSavedProfile = (sess) => {
+    if (!sess?.user) return sess;
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(`sz-portal-profile-${sess.user.role || 'admin'}`)
+      );
+      if (saved) {
+        return { ...sess, user: { ...sess.user, ...saved } };
+      }
+    } catch {
+      // ignore
+    }
+    return sess;
+  };
+
   const [session, setSession] = useState(() => {
     try {
-      return JSON.parse(sessionStorage.getItem('sz-portal'));
+      const raw = JSON.parse(sessionStorage.getItem(sessionKey));
+      if (portalMode !== 'all' && raw?.user?.role && raw.user.role !== portalMode) {
+        return null;
+      }
+      return mergeSavedProfile(raw);
     } catch {
       return null;
     }
   });
 
-  const [email, setEmail] = useState('admin@stylezora.demo');
-  const [password, setPassword] = useState('Admin@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [regForm, setRegForm] = useState({
+    name: '',
+    businessName: '',
+    email: '',
+    phone: '',
+    city: '',
+    password: '',
+    confirmPassword: '',
+  });
   const [data, setData] = useState(null);
-  const [tab, setTab] = useState('Dashboard');
+  const [tab, setTab] = useState(() => {
+    try {
+      return sessionStorage.getItem(`sz-portal-tab-${portalMode}`) || 'Dashboard';
+    } catch {
+      return 'Dashboard';
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(`sz-portal-tab-${portalMode}`, tab);
+    } catch {
+      // ignore
+    }
+  }, [tab, portalMode]);
   const [msg, setMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -138,8 +185,10 @@ export default function PortalPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [prodCategory, setProdCategory] = useState('All');
+  const [custSegment, setCustSegment] = useState('All');
   const [chartMode, setChartMode] = useState('bookings');
   const [dateRange, setDateRange] = useState('Last 30 Days');
+  const [hoveredPt, setHoveredPt] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > 900 : true
   );
@@ -155,7 +204,19 @@ export default function PortalPage() {
   const [bannersList, setBannersList] = useState(DEFAULT_BANNERS);
   const [damageList, setDamageList] = useState(DEFAULT_DAMAGE_REPORTS);
   const [settlementsList, setSettlementsList] = useState(DEFAULT_SETTLEMENTS);
+  const [transactionsList, setTransactionsList] = useState([]);
   const [ticketsList, setTicketsList] = useState(DEFAULT_TICKETS);
+  const [reviewsList, setReviewsList] = useState([]);
+  const [invoiceBooking, setInvoiceBooking] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [permMatrix, setPermMatrix] = useState({
+    vendorManageProducts: true,
+    vendorViewPayouts: true,
+    deliveryUpdateStatus: true,
+    deliveryCollectCod: true,
+  });
+  const [selectedBookings, setSelectedBookings] = useState([]);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [settings, setSettings] = useState(() => {
     try {
       return (
@@ -174,18 +235,25 @@ export default function PortalPage() {
   const [prodForm, setProdForm] = useState({
     name: '',
     category: 'Lehengas',
+    gender: 'Women',
+    occasion: 'Wedding',
+    fabric: '',
+    color: '',
+    deposit: 0,
+    featured: false,
     price: '',
     mrp: '',
     days: '3 days',
     sizes: ['S', 'M', 'L'],
     image: PHOTO_PRESETS[0].url,
+    gallery: [],
     tag: 'New Arrival',
     stock: 5,
     desc: '',
   });
 
   const out = () => {
-    sessionStorage.removeItem('sz-portal');
+    sessionStorage.removeItem(sessionKey);
     setSession(null);
     setData(null);
     notify('Signed out of Control Panel');
@@ -209,6 +277,35 @@ export default function PortalPage() {
     call('/portal')
       .then((res) => {
         setData(res);
+        if (Array.isArray(res.categories)) setCategoriesList(res.categories);
+        if (Array.isArray(res.vendors)) setVendorsList(res.vendors);
+        if (Array.isArray(res.coupons)) setCouponsList(res.coupons);
+        if (Array.isArray(res.banners)) setBannersList(res.banners);
+        if (Array.isArray(res.damageReports)) setDamageList(res.damageReports);
+        if (Array.isArray(res.settlements)) setSettlementsList(res.settlements);
+        if (Array.isArray(res.transactions)) setTransactionsList(res.transactions);
+        if (Array.isArray(res.tickets)) setTicketsList(res.tickets);
+        if (Array.isArray(res.reviews)) setReviewsList(res.reviews);
+        if (res.settings && Object.keys(res.settings).length) setSettings(res.settings);
+        if (res.permissions && Object.keys(res.permissions).length) setPermMatrix(res.permissions);
+        if (Array.isArray(res.auditLogs)) setAuditLogs(res.auditLogs);
+        if (res.profile) {
+          setSession((prev) => {
+            if (!prev) return prev;
+            const nextUser = { ...prev.user, ...res.profile };
+            const nextSession = { ...prev, user: nextUser };
+            try {
+              sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+              localStorage.setItem(
+                `sz-portal-profile-${nextUser.role || 'admin'}`,
+                JSON.stringify(res.profile)
+              );
+            } catch {
+              // ignore storage quota errors
+            }
+            return nextSession;
+          });
+        }
         setIsLiveApi(true);
         setLastSynced(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
         setLoading(false);
@@ -303,8 +400,77 @@ export default function PortalPage() {
   };
 
   useEffect(() => {
-    if (session) loadData();
-  }, [session]);
+    if (session?.token) loadData();
+  }, [session?.token]);
+
+  useEffect(() => {
+    if (!session?.token || !autoRefresh) return undefined;
+    const id = setInterval(() => loadData(), 30000);
+    return () => clearInterval(id);
+  }, [session?.token, autoRefresh]);
+
+  const exportBookingsCsv = (rows) => {
+    const header = ['Order ID', 'Status', 'Customer', 'Phone', 'City', 'Total (INR)', 'Payment', 'Date'];
+    const escapeCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      header.join(','),
+      ...rows.map((b) =>
+        [
+          b.id,
+          b.status,
+          b.customer?.name || '',
+          b.customer?.phone || '',
+          b.customer?.city || '',
+          b.total || 0,
+          b.paymentMethod || '',
+          b.createdAt ? new Date(b.createdAt).toLocaleDateString('en-IN') : '',
+        ]
+          .map(escapeCell)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `stylezora-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${rows.length} bookings to CSV`);
+  };
+
+  const handleBulkBookingStatus = async (status) => {
+    if (!selectedBookings.length) return;
+    try {
+      const res = await call('/bookings/bulk-status', 'POST', { ids: selectedBookings, status });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              bookings: (prev.bookings || []).map((b) =>
+                selectedBookings.includes(b.id) ? { ...b, status } : b
+              ),
+            }
+          : prev
+      );
+      if (Array.isArray(res?.auditLogs)) setAuditLogs(res.auditLogs);
+      notify(`Updated ${selectedBookings.length} bookings to ${nice(status)}`);
+      setSelectedBookings([]);
+    } catch (e) {
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              bookings: (prev.bookings || []).map((b) =>
+                selectedBookings.includes(b.id) ? { ...b, status } : b
+              ),
+            }
+          : prev
+      );
+      notify(`Updated ${selectedBookings.length} bookings locally (${e?.message || 'offline'})`);
+      setSelectedBookings([]);
+    }
+  };
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -329,54 +495,11 @@ export default function PortalPage() {
       });
 
       if (tab === 'Dashboard') {
-        gsap.from('.adm-kpi-card', {
-          y: 24,
+        gsap.from('.adm-welcome-banner', {
+          y: 8,
           opacity: 0,
-          scale: 0.96,
-          duration: 0.52,
-          stagger: 0.06,
-          ease: 'power3.out',
-          clearProps: 'transform,opacity',
-        });
-
-        gsap.from('.adm-kpi-icon', {
-          scale: 0.65,
-          rotate: -10,
-          duration: 0.5,
-          stagger: 0.06,
-          ease: 'back.out(1.7)',
-          clearProps: 'transform',
-        });
-
-        // Animate numeric KPI values smoothly from 0
-        document.querySelectorAll('.adm-kpi-val[data-target]').forEach((el) => {
-          const raw = el.getAttribute('data-target') || '';
-          const isRupee = raw.includes('₹');
-          const numeric = Number(raw.replace(/[^0-9.]/g, ''));
-          if (!Number.isFinite(numeric) || numeric <= 0 || raw.includes('★') || raw.includes('%')) {
-            return;
-          }
-          const counter = { val: 0 };
-          gsap.to(counter, {
-            val: numeric,
-            duration: 0.9,
-            ease: 'power2.out',
-            onUpdate: () => {
-              const rounded = Math.round(counter.val);
-              el.textContent = isRupee
-                ? '₹' + rounded.toLocaleString('en-IN')
-                : rounded.toLocaleString('en-IN');
-            },
-          });
-        });
-
-        gsap.from('.adm-analytics-row .adm-panel-card', {
-          y: 26,
-          opacity: 0,
-          duration: 0.55,
-          stagger: 0.1,
-          delay: 0.16,
-          ease: 'power3.out',
+          duration: 0.28,
+          ease: 'power2.out',
           clearProps: 'transform,opacity',
         });
 
@@ -475,42 +598,50 @@ export default function PortalPage() {
     return () => ctx.revert();
   }, [session, tab, session?.user?.role, chartMode]);
 
-  const mergeSavedProfile = (sess) => {
-    if (!sess?.user) return sess;
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem(`sz-portal-profile-${sess.user.role || 'admin'}`)
-      );
-      if (saved) {
-        return { ...sess, user: { ...sess.user, ...saved } };
-      }
-    } catch {
-      // ignore
-    }
-    return sess;
-  };
-
-  const updateProfile = (patch) => {
+  const updateProfile = async (patch) => {
+    let payloadToSave = patch;
     setSession((prev) => {
       if (!prev) return prev;
       const nextUser = { ...prev.user, ...patch };
+      payloadToSave = {
+        name: nextUser.name || '',
+        email: nextUser.email || '',
+        phone: nextUser.phone || '',
+        city: nextUser.city || '',
+        bio: nextUser.bio || '',
+        avatar: nextUser.avatar || '',
+        avatarTone: nextUser.avatarTone || 'obsidian',
+      };
       const nextSession = { ...prev, user: nextUser };
-      sessionStorage.setItem('sz-portal', JSON.stringify(nextSession));
-      localStorage.setItem(
-        `sz-portal-profile-${nextUser.role || 'admin'}`,
-        JSON.stringify({
-          name: nextUser.name,
-          email: nextUser.email,
-          phone: nextUser.phone,
-          city: nextUser.city,
-          bio: nextUser.bio,
-          avatar: nextUser.avatar,
-          avatarTone: nextUser.avatarTone,
-        })
-      );
+      try {
+        sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+        localStorage.setItem(
+          `sz-portal-profile-${nextUser.role || 'admin'}`,
+          JSON.stringify(payloadToSave)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
       return nextSession;
     });
-    notify('Profile updated successfully!');
+    try {
+      const res = await call('/auth/profile', 'PUT', payloadToSave);
+      if (res?.user) {
+        setSession((prev) => {
+          if (!prev) return prev;
+          const nextSession = { ...prev, user: { ...prev.user, ...res.user } };
+          try {
+            sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+          } catch {
+            // ignore
+          }
+          return nextSession;
+        });
+      }
+      notify('Profile updated & saved!');
+    } catch {
+      notify('Profile updated locally!');
+    }
   };
 
   const handleLogin = async (e, customEmail, customPassword) => {
@@ -527,35 +658,63 @@ export default function PortalPage() {
           password: loginPass,
         })
       );
-      sessionStorage.setItem('sz-portal', JSON.stringify(s));
+      if (portalMode !== 'all' && s?.user?.role !== portalMode) {
+        notify(`This is the ${nice(portalMode)} Portal. Please sign in with a ${portalMode} account.`);
+        setLoading(false);
+        return;
+      }
+      sessionStorage.setItem(sessionKey, JSON.stringify(s));
       setSession(s);
       notify(`Welcome back, ${s.user.name || nice(s.user.role)}!`);
     } catch (x) {
-      // Smart Fallback: Check if credentials match any of the standard demo accounts
-      const matched = ROLES_INFO.find(
-        (r) => r.email.toLowerCase() === loginEmail && r.pass === loginPass
+      notify(
+        x?.message === 'Failed to fetch'
+          ? 'Unable to reach authentication server. Ensure backend is running.'
+          : x?.message || 'Login failed. Check email & password.'
       );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      if (matched || x.message === 'Failed to fetch') {
-        const targetRole = matched ? matched.role : 'admin';
-        const fallbackSession = mergeSavedProfile({
-          user: {
-            email: loginEmail,
-            role: targetRole,
-            name: `${nice(targetRole)} Member`,
-            phone: '9876543210',
-            city: 'New Delhi',
-            bio: 'StyleZora Operations Team',
-          },
-          token: 'demo-local-token-' + Date.now(),
-          mode: 'demo-offline',
-        });
-        sessionStorage.setItem('sz-portal', JSON.stringify(fallbackSession));
-        setSession(fallbackSession);
-        notify(`Logged in as ${nice(targetRole)} (Demo Mode)!`);
-      } else {
-        notify(x.message || 'Login failed. Check email & password.');
-      }
+  const handlePartnerRegister = async (e) => {
+    e.preventDefault();
+    if (portalMode !== 'vendor' && portalMode !== 'delivery') return;
+    if (!regForm.name.trim()) {
+      notify('Please enter your full name');
+      return;
+    }
+    const cleanPhone = regForm.phone.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      notify('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    if (regForm.password.length < 6) {
+      notify('Password must be at least 6 characters');
+      return;
+    }
+    if (regForm.password !== regForm.confirmPassword) {
+      notify('Password and Confirm Password do not match');
+      return;
+    }
+    setMsg('');
+    setLoading(true);
+    try {
+      const res = await call('/auth/partner-register', 'POST', {
+        role: portalMode,
+        name: regForm.name.trim(),
+        businessName: regForm.businessName.trim(),
+        email: regForm.email.trim().toLowerCase(),
+        phone: cleanPhone,
+        city: regForm.city.trim() || 'New Delhi',
+        password: regForm.password,
+      });
+      const s = mergeSavedProfile(res);
+      sessionStorage.setItem(sessionKey, JSON.stringify(s));
+      setSession(s);
+      notify(`Welcome to StyleZora, ${s.user.name}!`);
+    } catch (x) {
+      notify(x?.message || 'Registration failed. Please check your details.');
     } finally {
       setLoading(false);
     }
@@ -808,98 +967,251 @@ export default function PortalPage() {
   }, [allBookings, allProducts, allReturns, allPartnerListings]);
 
   // -------------------------------------------------------------
-  // LOGIN SCREEN (Multi-Role Quick Select)
+  // LOGIN SCREEN (Redesigned Luxury Split Control Center)
   // -------------------------------------------------------------
   if (!session) {
+    const portalHeading =
+      portalMode === 'admin'
+        ? 'Admin Panel Sign In'
+        : portalMode === 'vendor'
+        ? 'Vendor Portal Sign In'
+        : portalMode === 'delivery'
+        ? 'Delivery Portal Sign In'
+        : 'Sign In to Control Center';
+
+    const portalBadge =
+      portalMode === 'admin'
+        ? 'SUPER ADMIN CONTROL PANEL'
+        : portalMode === 'vendor'
+        ? 'VENDOR & BOUTIQUE PORTAL'
+        : portalMode === 'delivery'
+        ? 'DELIVERY PARTNER PORTAL'
+        : 'OPERATIONS & PARTNER GATEWAY';
+
     return (
-      <div className="portal-login">
-        <div className="portal-login-card">
-          <div className="portal-brand">
-            STYLEZORA <span>✦</span>
-          </div>
-          <p className="portal-kicker">OPERATIONS &amp; ADMIN PANEL</p>
-          <h1>Sign In to Control Center</h1>
-          <p className="portal-muted">
-            For staff &amp; business operations. Click any of the <strong>3 Operational Roles</strong> below for Instant Login:
-          </p>
+      <div className="portal-login sz-portal-v2">
+        <div className="sz-portal-shell-card">
+          {/* Left Brand / Info Column */}
+          <div className="sz-portal-left">
+            <div>
+              <div className="portal-brand sz-portal-brand-v2">
+                STYLEZORA <span>✦</span>
+              </div>
+              <p className="sz-portal-kicker-v2">{portalBadge}</p>
+              <h2 className="sz-portal-left-title">
+                Luxury Rental Operations, <em>Unified.</em>
+              </h2>
+              <p className="sz-portal-left-desc">
+                Manage bookings, boutique inventory, doorstep dispatch, settlements,
+                and real-time analytics from one secure workspace.
+              </p>
 
-          {/* Quick 1-Click Role Cards */}
-          <div className="role-grid">
-            {ROLES_INFO.map((r) => {
-              const isSelected = email === r.email;
-              return (
-                <div
-                  key={r.role}
-                  className={`role-card ${isSelected ? 'active' : ''}`}
+              <ul className="sz-portal-highlights">
+                <li>
+                  <ShieldCheck size={15} /> Role-isolated Admin, Vendor &amp; Delivery access
+                </li>
+                <li>
+                  <Zap size={15} /> Live order status, bulk dispatch &amp; audit logs
+                </li>
+                <li>
+                  <TrendingUp size={15} /> Real-time catalog, stock &amp; revenue tracking
+                </li>
+              </ul>
+            </div>
+
+            <div className="sz-portal-links-foot">
+              <a href="/" className="sz-portal-home-link">
+                <ArrowLeft size={14} /> Back to Storefront
+              </a>
+            </div>
+          </div>
+
+          {/* Right Sign-In / Register Form Column */}
+          <div className="sz-portal-right">
+            {(portalMode === 'vendor' || portalMode === 'delivery') && (
+              <div className="sz-portal-auth-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'login'}
+                  className={authMode === 'login' ? 'active' : ''}
                   onClick={() => {
-                    setEmail(r.email);
-                    setPassword(r.pass);
+                    setAuthMode('login');
+                    setMsg('');
                   }}
-                  style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
                 >
-                  <div>
-                    <b>{r.title}</b>
-                    <small>{r.desc}</small>
-                  </div>
-                  <button
-                    type="button"
-                    style={{
-                      marginTop: 10,
-                      background: '#201d18',
-                      color: '#e5c48e',
-                      border: '1px solid #57462c',
-                      padding: '6px 10px',
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 4,
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleLogin(null, r.email, r.pass);
-                    }}
-                  >
-                    <Zap size={12} /> Instant Login
-                  </button>
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'register'}
+                  className={authMode === 'register' ? 'active' : ''}
+                  onClick={() => {
+                    setAuthMode('register');
+                    setMsg('');
+                  }}
+                >
+                  Create {portalMode === 'vendor' ? 'Vendor' : 'Delivery'} Account
+                </button>
+              </div>
+            )}
+
+            <div className="sz-portal-right-head">
+              <h1>
+                {authMode === 'register' && (portalMode === 'vendor' || portalMode === 'delivery')
+                  ? portalMode === 'vendor'
+                    ? 'Register Your Boutique'
+                    : 'Join Delivery Fleet'
+                  : portalHeading}
+              </h1>
+              <p>
+                {authMode === 'register' && (portalMode === 'vendor' || portalMode === 'delivery')
+                  ? portalMode === 'vendor'
+                    ? 'Create your StyleZora Vendor account to list designer outfits and track payouts.'
+                    : 'Create your Delivery Partner account to manage pickups and doorstep deliveries.'
+                  : portalMode === 'all'
+                  ? 'Enter your authorized Admin, Vendor, or Delivery Partner credentials to continue.'
+                  : `Dedicated ${nice(portalMode)} workspace. Sign in with your staff credentials.`}
+              </p>
+            </div>
+
+            {authMode === 'register' && (portalMode === 'vendor' || portalMode === 'delivery') ? (
+              <form className="sz-portal-form-v2" onSubmit={handlePartnerRegister}>
+                <div className="sz-portal-2col">
+                  <label>
+                    <span>Full Name *</span>
+                    <input
+                      required
+                      value={regForm.name}
+                      onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))}
+                      placeholder="e.g. Aarav Mehta"
+                    />
+                  </label>
+                  <label>
+                    <span>{portalMode === 'vendor' ? 'Boutique / Brand Name *' : 'City / Zone *'}</span>
+                    <input
+                      required
+                      value={portalMode === 'vendor' ? regForm.businessName : regForm.city}
+                      onChange={(e) =>
+                        setRegForm((f) =>
+                          portalMode === 'vendor'
+                            ? { ...f, businessName: e.target.value }
+                            : { ...f, city: e.target.value }
+                        )
+                      }
+                      placeholder={portalMode === 'vendor' ? 'e.g. Royal Couture' : 'e.g. South Delhi'}
+                    />
+                  </label>
                 </div>
-              );
-            })}
+
+                <div className="sz-portal-2col">
+                  <label>
+                    <span>Email Address *</span>
+                    <input
+                      type="email"
+                      required
+                      value={regForm.email}
+                      onChange={(e) => setRegForm((f) => ({ ...f, email: e.target.value }))}
+                      placeholder="partner@domain.com"
+                    />
+                  </label>
+                  <label>
+                    <span>Mobile Number *</span>
+                    <input
+                      required
+                      maxLength={10}
+                      inputMode="numeric"
+                      value={regForm.phone}
+                      onChange={(e) =>
+                        setRegForm((f) => ({
+                          ...f,
+                          phone: e.target.value.replace(/\D/g, '').slice(0, 10),
+                        }))
+                      }
+                      placeholder="10-digit mobile"
+                    />
+                  </label>
+                </div>
+
+                {portalMode === 'vendor' && (
+                  <label>
+                    <span>City *</span>
+                    <input
+                      required
+                      value={regForm.city}
+                      onChange={(e) => setRegForm((f) => ({ ...f, city: e.target.value }))}
+                      placeholder="e.g. Mumbai, New Delhi, Jaipur"
+                    />
+                  </label>
+                )}
+
+                <div className="sz-portal-2col">
+                  <label>
+                    <span>Password *</span>
+                    <input
+                      type="password"
+                      required
+                      value={regForm.password}
+                      onChange={(e) => setRegForm((f) => ({ ...f, password: e.target.value }))}
+                      placeholder="Min 6 characters"
+                    />
+                  </label>
+                  <label>
+                    <span>Confirm Password *</span>
+                    <input
+                      type="password"
+                      required
+                      value={regForm.confirmPassword}
+                      onChange={(e) => setRegForm((f) => ({ ...f, confirmPassword: e.target.value }))}
+                      placeholder="Re-enter password"
+                    />
+                  </label>
+                </div>
+
+                {msg && <p className="portal-error" role="alert">{msg}</p>}
+
+                <button className="sz-portal-submit-v2" disabled={loading}>
+                  {loading
+                    ? 'Creating Account...'
+                    : portalMode === 'vendor'
+                    ? 'Create Vendor Account'
+                    : 'Create Delivery Account'}
+                  <ArrowRight size={15} />
+                </button>
+              </form>
+            ) : (
+              <form className="sz-portal-form-v2" onSubmit={handleLogin}>
+                <label>
+                  <span>Email Address</span>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter staff email"
+                  />
+                </label>
+                <label>
+                  <span>Password</span>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                  />
+                </label>
+
+                {msg && <p className="portal-error" role="alert">{msg}</p>}
+
+                <button className="sz-portal-submit-v2" disabled={loading}>
+                  {loading ? 'Authenticating...' : 'Sign In to Portal'}
+                  <ArrowRight size={15} />
+                </button>
+              </form>
+            )}
           </div>
-
-          <form onSubmit={handleLogin}>
-            <label>
-              Email Address
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-
-            <button className="portal-primary" disabled={loading}>
-              {loading ? 'Authenticating...' : `Sign in as ${nice(email.split('@')[0])}`}
-            </button>
-
-            {msg && <p className="portal-error" role="alert">{msg}</p>}
-
-            <a href="/" className="portal-back">
-              <ArrowLeft size={14} /> Back to StyleZora Main Website
-            </a>
-          </form>
         </div>
       </div>
     );
@@ -999,20 +1311,20 @@ export default function PortalPage() {
           statusPreset: 'delivered',
         },
         {
-          label: 'Vendor Payout (70%)',
-          val: rs(Math.round(stats.totalRev * 0.7)),
-          trend: '+19.4%',
+          label: `Vendor Payout (${100 - (settings.commissionRate || 30)}%)`,
+          val: rs(Math.round(stats.totalRev * ((100 - (settings.commissionRate || 30)) / 100))),
+          trend: `${100 - (settings.commissionRate || 30)}% net share`,
           icon: IndianRupee,
           tone: 'purple',
           targetTab: 'Settlements',
         },
         {
-          label: 'Boutique Rating',
-          val: '4.9 ★',
-          trend: 'Top Rated',
+          label: 'Catalog Looks',
+          val: allProducts.length + '',
+          trend: 'Active listings',
           icon: Sparkles,
           tone: 'violet',
-          targetTab: 'Reports & Analytics',
+          targetTab: 'Products',
         },
       ]
     : [
@@ -1025,17 +1337,17 @@ export default function PortalPage() {
           targetTab: 'Bookings',
         },
         {
-          label: 'Ready for Dispatch',
-          val: stats.pendingCount + '',
-          trend: 'Pickup ready',
+          label: 'Ready for Pickup',
+          val: allBookings.filter((b) => b.status === 'preparing').length + '',
+          trend: 'Dispatch queue',
           icon: Package,
           tone: 'amber',
           targetTab: 'Bookings',
-          statusPreset: 'pending',
+          statusPreset: 'preparing',
         },
         {
           label: 'Out for Delivery',
-          val: stats.activeRentals + '',
+          val: allBookings.filter((b) => b.status === 'out_for_delivery').length + '',
           trend: 'On route',
           icon: Truck,
           tone: 'purple',
@@ -1043,9 +1355,9 @@ export default function PortalPage() {
           statusPreset: 'out_for_delivery',
         },
         {
-          label: 'Delivered Today',
+          label: 'Delivered Orders',
           val: stats.deliveredCount + '',
-          trend: '100% verified',
+          trend: 'Completed',
           icon: CheckCircle2,
           tone: 'teal',
           targetTab: 'Bookings',
@@ -1057,15 +1369,18 @@ export default function PortalPage() {
           trend: 'Scheduled',
           icon: RotateCcw,
           tone: 'rose',
-          targetTab: 'Returns & Refunds',
+          targetTab: 'Returns',
         },
         {
-          label: 'On-Time Rate',
-          val: '99.2%',
-          trend: '+1.4%',
+          label: 'Delivery Rate',
+          val:
+            (stats.totalBookings
+              ? Math.round((stats.deliveredCount / stats.totalBookings) * 100)
+              : 0) + '%',
+          trend: `${stats.deliveredCount}/${stats.totalBookings} orders`,
           icon: TrendingUp,
           tone: 'violet',
-          targetTab: 'Reports & Analytics',
+          targetTab: 'Bookings',
         },
       ];
 
@@ -1073,25 +1388,25 @@ export default function PortalPage() {
     {
       label: 'Active Rentals',
       count: stats.activeRentals,
-      color: '#22c55e',
+      color: '#b18a51',
     },
     {
       label: 'Pending',
       count: stats.pendingCount,
-      color: '#3b82f6',
+      color: '#d97706',
     },
     {
       label: 'Delivered',
       count: stats.deliveredCount,
-      color: '#8b5cf6',
+      color: '#15803d',
     },
     {
       label: 'Returns',
       count: stats.returnsCount || 0,
-      color: '#f59e0b',
+      color: '#171513',
     },
     ...(stats.cancelledCount > 0
-      ? [{ label: 'Cancelled', count: stats.cancelledCount, color: '#ef4444' }]
+      ? [{ label: 'Cancelled', count: stats.cancelledCount, color: '#b91c1c' }]
       : []),
   ];
   const rawStatusSum = statusBreakdown.reduce((s, x) => s + x.count, 0);
@@ -1144,19 +1459,21 @@ export default function PortalPage() {
     { id: 'Dashboard', label: 'Dashboard', icon: Home },
     { id: 'Customers', label: 'Customers', icon: Users, roles: ['admin'] },
     { id: 'Vendors', label: 'Vendors', icon: Store, roles: ['admin'] },
-    { id: 'Products', label: 'Products', icon: ShoppingBag },
+    { id: 'Products', label: 'Products', icon: ShoppingBag, roles: ['admin', 'vendor'] },
     { id: 'Categories', label: 'Categories', icon: LayoutGrid, roles: ['admin', 'vendor'] },
     { id: 'Bookings', label: 'Bookings & Rentals', icon: Calendar },
     { id: 'Payments', label: 'Payments', icon: CreditCard, roles: ['admin', 'vendor'] },
     { id: 'Returns', label: 'Returns & Refunds', icon: RotateCcw, roles: ['admin', 'delivery'] },
     { id: 'Inventory', label: 'Inventory', icon: Package, roles: ['admin', 'vendor'] },
-    { id: 'Damage Reports', label: 'Damage Reports', icon: AlertTriangle, roles: ['admin', 'delivery'] },
+    { id: 'Damage Reports', label: 'Damage Reports', icon: AlertTriangle, roles: ['admin', 'vendor', 'delivery'] },
     { id: 'Settlements', label: 'Settlements', icon: Landmark, roles: ['admin', 'vendor'] },
-    { id: 'Coupons & Offers', label: 'Coupons & Offers', icon: Tag, roles: ['admin'] },
+    { id: 'Coupons & Offers', label: 'Coupons & Offers', icon: Tag, roles: ['admin', 'vendor'] },
+    { id: 'Reviews', label: 'Reviews & Ratings', icon: Sparkles, roles: ['admin', 'vendor'] },
     { id: 'Banners & CMS', label: 'Banners & CMS', icon: ImageIcon, roles: ['admin'] },
     { id: 'Reports & Analytics', label: 'Reports & Analytics', icon: BarChart3, roles: ['admin', 'vendor'] },
     { id: 'Support Tickets', label: 'Support Tickets', icon: MessageSquare, badge: openTicketCount },
     { id: 'Roles & Permissions', label: 'Roles & Permissions', icon: Shield, roles: ['admin'] },
+    { id: 'Audit Log', label: 'Audit Log', icon: History, roles: ['admin'] },
     { id: 'Settings', label: 'Settings', icon: Settings },
   ].filter((item) => !item.roles || item.roles.includes(role));
 
@@ -1273,18 +1590,15 @@ export default function PortalPage() {
           </div>
 
           <div className="adm-top-actions">
-            <div className="adm-role-switcher" title="Switch Panel Preview">
-              {ROLES_INFO.map((r) => (
-                <button
-                  key={r.role}
-                  type="button"
-                  className={role === r.role ? 'active' : ''}
-                  onClick={() => handleLogin(null, r.email, r.pass)}
-                >
-                  {nice(r.role)}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="adm-sync-pill"
+              onClick={loadData}
+              title={lastSynced ? `Last synced at ${lastSynced}` : 'Refresh data'}
+            >
+              <RefreshCw size={12} className={loading ? 'adm-spin' : ''} />
+              <span>Refresh</span>
+            </button>
             <button
               className="adm-bell-btn"
               onClick={() => setTab('Support Tickets')}
@@ -1386,47 +1700,61 @@ export default function PortalPage() {
           </div>
         </div>
 
-        <div className="adm-page-head-v2">
-          <div>
-            <h1>{tab}</h1>
-            <p>
-              Welcome back! Here’s what’s happening on StyleZora.{' '}
-              <span className={`adm-sync-pill ${isLiveApi ? 'live' : ''}`}>
-                {isLiveApi ? '● Live API Data' : '● Local Sync'}
-                {lastSynced ? ` (${lastSynced})` : ''}
-              </span>
-            </p>
+        {tab !== 'Dashboard' && (
+          <div className="adm-welcome-banner adm-welcome-v3 adm-subhead-v3">
+            <div className="adm-welcome-left">
+              <div className="adm-welcome-top-meta">
+                <span className="adm-welcome-kicker-v3">
+                  ✦ {isAdmin ? 'ADMIN WORKSPACE' : isVendor ? 'VENDOR WORKSPACE' : 'DELIVERY WORKSPACE'}
+                </span>
+                <span className={`adm-sync-pill-v3 ${isLiveApi ? 'live' : ''}`}>
+                  <i /> {isLiveApi ? 'Live API' : 'Local Sync'}
+                  {lastSynced ? ` · ${lastSynced}` : ''}
+                </span>
+              </div>
+              <h2>{tab}</h2>
+            </div>
+            <div className="adm-welcome-btns">
+              <button
+                type="button"
+                className="adm-cmd-btn"
+                onClick={loadData}
+                title="Fetch latest data"
+              >
+                <RefreshCw size={13} /> Sync
+              </button>
+              <select
+                className="adm-cmd-select"
+                value={dateRange}
+                onChange={(e) => {
+                  setDateRange(e.target.value);
+                  notify(`Showing data for ${e.target.value}`);
+                }}
+              >
+                <option>Last 7 Days</option>
+                <option>Last 30 Days</option>
+                <option>Last 90 Days</option>
+                <option>All Time</option>
+              </select>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        )}
+
+        {/* Floating Popup Toast Notification */}
+        {msg && (
+          <div className="adm-floating-toast" role="status" aria-live="polite">
+            <span className="adm-toast-ico">
+              <CheckCircle2 size={16} />
+            </span>
+            <span className="adm-toast-text">{msg}</span>
             <button
               type="button"
-              className="adm-btn-refresh"
-              onClick={loadData}
-              title="Fetch latest data"
+              className="adm-toast-close"
+              onClick={() => setMsg('')}
+              aria-label="Close notification"
             >
-              <RefreshCw size={13} /> Sync
+              ×
             </button>
-            <select
-              className="adm-period-pill"
-              value={dateRange}
-              onChange={(e) => {
-                setDateRange(e.target.value);
-                notify(`Showing data for ${e.target.value}`);
-              }}
-            >
-              <option>Last 7 Days</option>
-              <option>Last 30 Days</option>
-              <option>Last 90 Days</option>
-              <option>All Time</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Notification Toast */}
-        {msg && (
-          <div className="portal-alert" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Sparkles size={16} color="var(--gold)" />
-            <span>{msg}</span>
           </div>
         )}
 
@@ -1435,14 +1763,149 @@ export default function PortalPage() {
         {/* ======================================================== */}
         {tab === 'Dashboard' && (
           <div className="adm-dash-v2">
-            {/* 6 Pastel KPI Stat Cards */}
+            {/* Unified Luxury Command Header */}
+            <div className="adm-welcome-banner adm-welcome-v3">
+              <div className="adm-welcome-left">
+                <div className="adm-welcome-top-meta">
+                  <span className="adm-welcome-kicker-v3">
+                    ✦ {isAdmin ? 'SUPER ADMIN CONTROL CENTER' : isVendor ? 'BOUTIQUE PARTNER WORKSPACE' : 'DELIVERY OPERATIONS'}
+                  </span>
+                  <span className={`adm-sync-pill-v3 ${isLiveApi ? 'live' : ''}`}>
+                    <i /> {isLiveApi ? 'Live API' : 'Local Sync'}
+                    {lastSynced ? ` · ${lastSynced}` : ''}
+                  </span>
+                </div>
+                <h2>Welcome back, {session.user?.name || nice(role)}</h2>
+                <p>
+                  {new Date().toLocaleDateString('en-IN', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  · <b>{allBookings.length}</b> orders · <b>{allProducts.length}</b> catalog looks
+                </p>
+              </div>
+              <div className="adm-welcome-btns">
+                <button
+                  type="button"
+                  className="adm-cmd-btn"
+                  onClick={loadData}
+                  title="Fetch latest data"
+                >
+                  <RefreshCw size={13} /> Sync
+                </button>
+                <select
+                  className="adm-cmd-select"
+                  value={dateRange}
+                  onChange={(e) => {
+                    setDateRange(e.target.value);
+                    notify(`Showing data for ${e.target.value}`);
+                  }}
+                >
+                  <option>Last 7 Days</option>
+                  <option>Last 30 Days</option>
+                  <option>Last 90 Days</option>
+                  <option>All Time</option>
+                </select>
+                {canManageProducts && (
+                  <button
+                    type="button"
+                    className="adm-btn-primary"
+                    onClick={() => {
+                      setEditingProductId(null);
+                      setShowProductModal(true);
+                    }}
+                  >
+                    <Plus size={14} /> Add Outfit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="adm-cmd-btn"
+                  onClick={() => exportBookingsCsv(allBookings)}
+                >
+                  <Download size={13} /> CSV
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="adm-cmd-btn"
+                    onClick={() => setTab('Audit Log')}
+                  >
+                    <History size={13} /> Audit
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Operational Alerts Strip */}
+            <div className="adm-alerts-strip">
+              <button
+                type="button"
+                className="adm-alert-pill warn"
+                onClick={() => {
+                  setStatusFilter('pending');
+                  setTab('Bookings');
+                }}
+              >
+                <Clock size={14} />
+                <span>
+                  <b>{stats.pendingCount}</b> Pending Bookings awaiting confirmation
+                </span>
+                <ArrowRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="adm-alert-pill info"
+                onClick={() => setTab(isDelivery ? 'Returns' : 'Inventory')}
+              >
+                <Package size={14} />
+                <span>
+                  <b>{allProducts.filter((p) => Number(p.stock ?? 4) <= 3).length}</b> Outfits running low on stock (≤3 pcs)
+                </span>
+                <ArrowRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="adm-alert-pill rose"
+                onClick={() => setTab('Support Tickets')}
+              >
+                <AlertTriangle size={14} />
+                <span>
+                  <b>{openTicketCount}</b> Open Tickets ·{' '}
+                  <b>{damageList.filter((d) => d.status === 'Open').length}</b> Damage Claims
+                </span>
+                <ArrowRight size={13} />
+              </button>
+            </div>
+
+            {/* 6 KPI Stat Cards with Mini Trend Sparklines */}
             <div className="adm-kpi-grid">
-              {kpiCards.map((k) => {
+              {kpiCards.map((k, idx) => {
                 const Icon = k.icon;
+                const sparkColors = {
+                  purple: '#7c3aed',
+                  teal: '#0d9488',
+                  rose: '#e11d48',
+                  blue: '#2563eb',
+                  amber: '#b18a51',
+                  violet: '#8b5cf6',
+                };
+                const sparkColor = sparkColors[k.tone] || '#b18a51';
+                const sparkPaths = [
+                  'M2,22 C14,20 20,13 32,15 C44,17 54,7 72,5',
+                  'M2,20 C16,18 24,21 36,12 C48,6 58,10 72,4',
+                  'M2,18 C14,14 26,19 38,13 C50,8 60,11 72,5',
+                  'M2,23 C18,16 26,18 40,11 C54,6 62,9 72,3',
+                  'M2,22 C16,21 26,14 40,12 C52,10 60,5 72,2',
+                  'M2,21 C15,17 28,19 42,10 C54,5 62,8 72,4',
+                ];
+                const dPath = sparkPaths[idx % sparkPaths.length];
                 return (
                   <button
                     type="button"
-                    className="adm-kpi-card adm-kpi-link"
+                    className="adm-kpi-card adm-kpi-link adm-kpi-v3"
                     key={k.label}
                     onClick={() => {
                       if (k.statusPreset) setStatusFilter(k.statusPreset);
@@ -1450,13 +1913,57 @@ export default function PortalPage() {
                       setTab(k.targetTab || 'Bookings');
                     }}
                   >
-                    <div className={`adm-kpi-icon tone-${k.tone}`}>
-                      <Icon size={18} />
+                    <div className="adm-kpi-top-row">
+                      <div className={`adm-kpi-icon tone-${k.tone}`}>
+                        <Icon size={17} />
+                      </div>
+                      <span className="adm-kpi-trend-pill">↑ {k.trend}</span>
                     </div>
-                    <div className="adm-kpi-label">{k.label}</div>
-                    <div className="adm-kpi-val" data-target={k.val}>{k.val}</div>
+                    <div className="adm-kpi-mid-row">
+                      <div>
+                        <div className="adm-kpi-label">{k.label}</div>
+                        <div className="adm-kpi-val">{k.val}</div>
+                      </div>
+                      <svg className="adm-kpi-spark" viewBox="0 0 74 28" aria-hidden="true">
+                        <defs>
+                          <linearGradient id={`szSparkGrad-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={sparkColor} stopOpacity="0.28" />
+                            <stop offset="100%" stopColor={sparkColor} stopOpacity="0.01" />
+                          </linearGradient>
+                        </defs>
+                        <path
+                          className="adm-spark-area"
+                          d={`${dPath} L72,26 L2,26 Z`}
+                          fill={`url(#szSparkGrad-${idx})`}
+                        />
+                        <path
+                          className="adm-spark-line"
+                          d={dPath}
+                          fill="none"
+                          stroke={sparkColor}
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                        />
+                        <circle
+                          className="adm-spark-pulse"
+                          cx="72"
+                          cy={dPath.split(',').pop()}
+                          r="4.5"
+                          fill={sparkColor}
+                        />
+                        <circle
+                          className="adm-spark-dot"
+                          cx="72"
+                          cy={dPath.split(',').pop()}
+                          r="2.4"
+                          fill="#fff"
+                          stroke={sparkColor}
+                          strokeWidth="1.8"
+                        />
+                      </svg>
+                    </div>
                     <div className="adm-kpi-foot">
-                      <span className="adm-kpi-trend">↑ {k.trend}</span>
+                      <span className="adm-kpi-sub">Updated live</span>
                       <span className="adm-kpi-goto">
                         Open <ArrowRight size={11} />
                       </span>
@@ -1468,103 +1975,231 @@ export default function PortalPage() {
 
             {/* 2-Column Analytics Row */}
             <div className="adm-analytics-row">
-              <div className="adm-panel-card">
-                <div className="adm-panel-head">
-                  <h3>
-                    {isDelivery
-                      ? 'Daily Deliveries Overview'
-                      : 'Rental Bookings Overview'}
-                  </h3>
-                  <div className="adm-chart-toggle">
-                    <button
-                      type="button"
-                      className={chartMode === 'bookings' ? 'active' : ''}
-                      onClick={() => setChartMode('bookings')}
-                    >
-                      Bookings
-                    </button>
-                    <button
-                      type="button"
-                      className={chartMode === 'revenue' ? 'active' : ''}
-                      onClick={() => setChartMode('revenue')}
-                    >
-                      Revenue
-                    </button>
+              <div className="adm-panel-card adm-chart-card-v2">
+                <div className="adm-panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>
+                      {isDelivery
+                        ? 'Daily Deliveries Overview'
+                        : 'Rental Bookings Overview'}
+                    </h3>
+                    <small style={{ fontSize: 11.5, color: '#7c6f60' }}>
+                      {dateRange} · Live operational trend
+                    </small>
+                  </div>
+                  <div className="adm-chart-controls-v2">
+                    <div className="adm-chart-toggle">
+                      {['Last 7 Days', 'Last 30 Days'].map((rng) => (
+                        <button
+                          key={rng}
+                          type="button"
+                          className={dateRange === rng ? 'active' : ''}
+                          onClick={() => setDateRange(rng)}
+                        >
+                          {rng === 'Last 7 Days' ? '7D' : '30D'}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="adm-chart-toggle">
+                      <button
+                        type="button"
+                        className={chartMode === 'bookings' ? 'active' : ''}
+                        onClick={() => setChartMode('bookings')}
+                      >
+                        Bookings
+                      </button>
+                      <button
+                        type="button"
+                        className={chartMode === 'revenue' ? 'active' : ''}
+                        onClick={() => setChartMode('revenue')}
+                      >
+                        Revenue
+                      </button>
+                    </div>
                     <button
                       type="button"
                       className="adm-link-btn"
-                      style={{ marginLeft: 6 }}
                       onClick={() => setTab('Reports & Analytics')}
                     >
                       Reports <ArrowRight size={12} />
                     </button>
                   </div>
                 </div>
-                <svg
-                  viewBox="0 0 600 180"
-                  className="adm-area-svg"
-                  aria-label="Bookings overview chart"
-                >
-                  <defs>
-                    <linearGradient id="szAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.32" />
-                      <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.02" />
-                    </linearGradient>
-                  </defs>
-                  <g stroke="#eceef3" strokeWidth="1">
-                    <line x1="44" y1="32" x2="585" y2="32" />
-                    <line x1="44" y1="72" x2="585" y2="72" />
-                    <line x1="44" y1="112" x2="585" y2="112" />
-                    <line x1="44" y1="154" x2="585" y2="154" />
-                  </g>
-                  <g fill="#9ca3af" fontSize="10" fontFamily="DM Sans, sans-serif">
-                    <text x="6" y="36">{chartMode === 'bookings' ? chartMax : `${Math.round(chartMax / 1000)}k`}</text>
-                    <text x="6" y="76">{chartMode === 'bookings' ? Math.round(chartMax * 0.66) : `${Math.round((chartMax * 0.66) / 1000)}k`}</text>
-                    <text x="6" y="116">{chartMode === 'bookings' ? Math.round(chartMax * 0.33) : `${Math.round((chartMax * 0.33) / 1000)}k`}</text>
-                    <text x="14" y="156">0</text>
-                  </g>
-                  <path className="adm-chart-area" d={areaPath} fill="url(#szAreaGrad)" />
-                  <path
-                    className="adm-chart-line"
-                    d={linePath}
-                    fill="none"
-                    stroke="#7c3aed"
-                    strokeWidth="2.8"
-                    strokeLinecap="round"
-                  />
-                  {chartBuckets.map((pt, i) => (
-                    <circle
-                      key={i}
-                      className="adm-chart-dot"
-                      cx={pt.x}
-                      cy={pt.y}
-                      r="4"
-                      fill="#fff"
-                      stroke="#7c3aed"
-                      strokeWidth="2.2"
-                    >
-                      <title>
-                        {chartMode === 'bookings'
-                          ? `${pt.val} bookings`
-                          : rs(pt.val)}
-                      </title>
-                    </circle>
-                  ))}
-                </svg>
+
+                {/* Mini Trend Summary Strip */}
+                <div className="adm-chart-summary-row">
+                  <div className="adm-chart-stat">
+                    <span>{chartMode === 'bookings' ? 'Total Orders' : 'Gross Revenue'}</span>
+                    <b>{chartMode === 'bookings' ? stats.totalBookings : rs(stats.totalRev)}</b>
+                  </div>
+                  <div className="adm-chart-stat">
+                    <span>Avg Order Value</span>
+                    <b>
+                      {rs(
+                        stats.totalBookings
+                          ? Math.round(stats.totalRev / stats.totalBookings)
+                          : 0
+                      )}
+                    </b>
+                  </div>
+                  <div className="adm-chart-stat">
+                    <span>Delivery Rate</span>
+                    <b>
+                      {stats.totalBookings
+                        ? Math.round((stats.deliveredCount / stats.totalBookings) * 100)
+                        : 0}
+                      %
+                    </b>
+                  </div>
+                  <div className="adm-chart-stat highlight">
+                    <span>{hoveredPt ? `Point #${hoveredPt.idx + 1}` : 'Peak Bucket'}</span>
+                    <b>
+                      {hoveredPt
+                        ? chartMode === 'bookings'
+                          ? `${hoveredPt.val} orders`
+                          : rs(hoveredPt.val)
+                        : chartMode === 'bookings'
+                        ? `${Math.max(...chartBuckets.map((p) => p.val), 0)} orders`
+                        : rs(Math.max(...chartBuckets.map((p) => p.val), 0))}
+                    </b>
+                  </div>
+                </div>
+
+                <div className="adm-combo-chart-wrap">
+                  <svg
+                    viewBox="0 0 600 190"
+                    className="adm-area-svg adm-combo-svg"
+                    aria-label="Bookings overview chart"
+                    onMouseLeave={() => setHoveredPt(null)}
+                  >
+                    <defs>
+                      <linearGradient id="szBarGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#d8b578" stopOpacity="0.95" />
+                        <stop offset="100%" stopColor="#b18a51" stopOpacity="0.35" />
+                      </linearGradient>
+                      <linearGradient id="szBarGradActive" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#171513" />
+                        <stop offset="100%" stopColor="#433628" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Horizontal Gridlines */}
+                    <g stroke="#efe9de" strokeDasharray="3 3" strokeWidth="1">
+                      <line x1="44" y1="30" x2="586" y2="30" />
+                      <line x1="44" y1="70" x2="586" y2="70" />
+                      <line x1="44" y1="110" x2="586" y2="110" />
+                      <line x1="44" y1="154" x2="586" y2="154" />
+                    </g>
+
+                    {/* Y-Axis Labels */}
+                    <g fill="#8c7e6e" fontSize="10" fontWeight="600">
+                      <text x="6" y="34">{chartMode === 'bookings' ? chartMax : `${Math.round(chartMax / 1000)}k`}</text>
+                      <text x="6" y="74">{chartMode === 'bookings' ? Math.round(chartMax * 0.66) : `${Math.round((chartMax * 0.66) / 1000)}k`}</text>
+                      <text x="6" y="114">{chartMode === 'bookings' ? Math.round(chartMax * 0.33) : `${Math.round((chartMax * 0.33) / 1000)}k`}</text>
+                      <text x="14" y="156">0</text>
+                    </g>
+
+                    {/* Interactive Gradient Bars */}
+                    {chartBuckets.map((pt, i) => {
+                      const barW = 26;
+                      const barX = pt.x - barW / 2;
+                      const barH = Math.max(8, 154 - pt.y);
+                      const isActive = hoveredPt?.idx === i;
+                      return (
+                        <g
+                          key={`bar-${i}`}
+                          className="adm-combo-col"
+                          onMouseEnter={() => setHoveredPt({ ...pt, idx: i })}
+                        >
+                          <rect
+                            x={barX}
+                            y={30}
+                            width={barW}
+                            height={124}
+                            rx={6}
+                            fill="#f6f1e7"
+                            opacity="0.7"
+                          />
+                          <rect
+                            className="adm-combo-bar"
+                            style={{ animationDelay: `${i * 45}ms` }}
+                            x={barX}
+                            y={pt.y}
+                            width={barW}
+                            height={barH}
+                            rx={6}
+                            fill={isActive ? 'url(#szBarGradActive)' : 'url(#szBarGrad)'}
+                          />
+                        </g>
+                      );
+                    })}
+
+                    {/* Overlaid Smooth Trend Curve */}
+                    <path
+                      className="adm-chart-line adm-combo-trend"
+                      d={linePath}
+                      fill="none"
+                      stroke="#171513"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+
+                    {/* Trend Nodes */}
+                    {chartBuckets.map((pt, i) => {
+                      const isActive = hoveredPt?.idx === i;
+                      return (
+                        <circle
+                          key={`dot-${i}`}
+                          className="adm-combo-node"
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={isActive ? 5.5 : 3.5}
+                          fill={isActive ? '#e5c48e' : '#fff'}
+                          stroke="#171513"
+                          strokeWidth="2.2"
+                          onMouseEnter={() => setHoveredPt({ ...pt, idx: i })}
+                        />
+                      );
+                    })}
+
+                    {/* Floating SVG Tooltip on Hover */}
+                    {hoveredPt && (
+                      <g
+                        className="adm-svg-tooltip"
+                        transform={`translate(${Math.min(Math.max(hoveredPt.x - 42, 46), 500)}, ${Math.max(hoveredPt.y - 34, 4)})`}
+                      >
+                        <rect width="84" height="24" rx="7" fill="#171513" />
+                        <text
+                          x="42"
+                          y="15"
+                          textAnchor="middle"
+                          fill="#f5deb3"
+                          fontSize="10.5"
+                          fontWeight="700"
+                        >
+                          {chartMode === 'bookings'
+                            ? `${hoveredPt.val} orders`
+                            : rs(hoveredPt.val)}
+                        </text>
+                      </g>
+                    )}
+                  </svg>
+                </div>
                 <div className="adm-chart-dates">
-                  <span>Day 1</span>
-                  <span>Day 5</span>
-                  <span>Day 10</span>
-                  <span>Day 15</span>
-                  <span>Day 20</span>
-                  <span>Day 25</span>
+                  <span>{dateRange === 'Last 7 Days' ? 'Day 1' : 'Week 1'}</span>
+                  <span>{dateRange === 'Last 7 Days' ? 'Day 3' : 'Week 2'}</span>
+                  <span>{dateRange === 'Last 7 Days' ? 'Day 5' : 'Week 3'}</span>
+                  <span>{dateRange === 'Last 7 Days' ? 'Day 6' : 'Week 4'}</span>
                   <span>Today</span>
                 </div>
               </div>
 
-              <div className="adm-panel-card">
+              <div className="adm-panel-card adm-status-card-v2">
                 <div className="adm-panel-head">
-                  <h3>Booking Status</h3>
+                  <div>
+                    <h3>Booking Status</h3>
+                    <small className="adm-card-sub">Live fulfillment distribution</small>
+                  </div>
                   <button
                     type="button"
                     className="adm-link-btn"
@@ -1573,36 +2208,59 @@ export default function PortalPage() {
                     Manage <ArrowRight size={13} />
                   </button>
                 </div>
-                <div className="adm-donut-wrap">
-                  <div
-                    className="adm-donut-ring"
-                    style={{ background: donutGradient }}
-                  >
-                    <div>
-                      <b>{stats.totalBookings}</b>
-                      <small>Total</small>
-                    </div>
+
+                <div className="adm-status-hero">
+                  <div>
+                    <span className="adm-status-total-num">{stats.totalBookings}</span>
+                    <span className="adm-status-total-lbl">Total Orders</span>
                   </div>
-                  <div className="adm-donut-legend">
-                    {statusBreakdown.map((item) => (
+                  <span className="adm-status-health-pill">
+                    {rawStatusSum > 0
+                      ? `${Math.round(((stats.activeRentals + stats.deliveredCount) / totalStatusCount) * 100)}% Active / Done`
+                      : 'Ready for orders'}
+                  </span>
+                </div>
+
+                <div className="adm-status-progress-bar" role="img" aria-label="Booking status distribution">
+                  {statusBreakdown.map((item) => {
+                    const pct = (item.count / totalStatusCount) * 100;
+                    if (pct <= 0) return null;
+                    return (
+                      <div
+                        key={item.label}
+                        className="adm-status-seg"
+                        style={{ width: `${pct}%`, background: item.color }}
+                        title={`${item.label}: ${item.count} (${Math.round(pct)}%)`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="adm-status-grid">
+                  {statusBreakdown.map((item) => {
+                    const pct = Math.round((item.count / totalStatusCount) * 100);
+                    return (
                       <button
                         type="button"
                         key={item.label}
-                        className="adm-legend-link"
+                        className="adm-status-tile"
                         onClick={() => {
                           setStatusFilter('All');
                           setTab('Bookings');
                         }}
                       >
-                        <i style={{ background: item.color }} />
-                        <span>{item.label}</span>
-                        <b>{item.count}</b>
-                        <small>
-                          {Math.round((item.count / totalStatusCount) * 100)}%
-                        </small>
+                        <div className="adm-status-tile-top">
+                          <span className="adm-status-dot" style={{ background: item.color }} />
+                          <span className="adm-status-name">{item.label}</span>
+                          <span className="adm-status-pct">{pct}%</span>
+                        </div>
+                        <div className="adm-status-tile-val">{item.count}</div>
+                        <div className="adm-status-mini-track">
+                          <span style={{ width: `${Math.max(pct, item.count > 0 ? 8 : 0)}%`, background: item.color }} />
+                        </div>
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -1773,6 +2431,126 @@ export default function PortalPage() {
                 </div>
               </div>
             </div>
+
+            {/* 3-Column Operational Insights Row */}
+            <div className="adm-insights-grid">
+              {/* Top Catalog Looks */}
+              <div className="adm-panel-card">
+                <div className="adm-panel-head">
+                  <h3>Top Catalog Looks</h3>
+                  <button
+                    type="button"
+                    className="adm-link-btn"
+                    onClick={() => setTab('Products')}
+                  >
+                    Catalog <ArrowRight size={13} />
+                  </button>
+                </div>
+                <div className="adm-insight-list">
+                  {allProducts.slice(0, 4).map((p) => (
+                    <div className="adm-insight-row" key={p.id}>
+                      <img src={p.image} alt={p.name} />
+                      <div className="adm-insight-meta">
+                        <strong>{p.name}</strong>
+                        <small>{p.category} · {rs(p.price)}</small>
+                      </div>
+                      <span className={`adm-stock-chip ${Number(p.stock ?? 4) <= 2 ? 'low' : ''}`}>
+                        {p.stock ?? 4} left
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Upcoming Dispatch Schedule */}
+              <div className="adm-panel-card">
+                <div className="adm-panel-head">
+                  <h3>Upcoming Deliveries</h3>
+                  <button
+                    type="button"
+                    className="adm-link-btn"
+                    onClick={() => setTab('Bookings')}
+                  >
+                    Queue <ArrowRight size={13} />
+                  </button>
+                </div>
+                <div className="adm-insight-list">
+                  {!allBookings.length ? (
+                    <p style={{ fontSize: 12.5, color: '#8c7e6e', margin: 0 }}>
+                      No upcoming deliveries scheduled.
+                    </p>
+                  ) : (
+                    allBookings.slice(0, 4).map((b) => (
+                      <div className="adm-insight-row" key={b.id}>
+                        <div className="adm-date-badge">
+                          <Calendar size={14} />
+                        </div>
+                        <div className="adm-insight-meta">
+                          <strong>{b.customer?.name || b.id}</strong>
+                          <small>
+                            {b.customer?.city || 'India'} · {b.deliverySlot || 'Morning'}
+                          </small>
+                        </div>
+                        <span className={`badge-status badge-${b.status}`}>
+                          {nice(b.status)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Live Activity / Support Feed */}
+              <div className="adm-panel-card">
+                <div className="adm-panel-head">
+                  <h3>{isAdmin ? 'Recent Activity' : 'Support & Updates'}</h3>
+                  <button
+                    type="button"
+                    className="adm-link-btn"
+                    onClick={() => setTab(isAdmin ? 'Audit Log' : 'Support Tickets')}
+                  >
+                    View All <ArrowRight size={13} />
+                  </button>
+                </div>
+                <div className="adm-insight-list">
+                  {isAdmin && auditLogs.length > 0
+                    ? auditLogs.slice(0, 4).map((ev) => (
+                        <div className="adm-insight-row" key={ev.id}>
+                          <div className="adm-date-badge">
+                            <History size={14} />
+                          </div>
+                          <div className="adm-insight-meta">
+                            <strong>{ev.target || ev.action}</strong>
+                            <small>
+                              {ev.action} · {ev.actor}
+                            </small>
+                          </div>
+                          <span className="adm-role-chip">{ev.role}</span>
+                        </div>
+                      ))
+                    : ticketsList.slice(0, 4).map((t) => (
+                        <div className="adm-insight-row" key={t.id}>
+                          <div className="adm-date-badge">
+                            <MessageSquare size={14} />
+                          </div>
+                          <div className="adm-insight-meta">
+                            <strong>{t.subject}</strong>
+                            <small>
+                              {t.customer} · {t.priority}
+                            </small>
+                          </div>
+                          <span
+                            className={`badge-status ${
+                              t.status === 'Resolved' ? 'badge-delivered' : 'badge-pending'
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                        </div>
+                      ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1783,38 +2561,50 @@ export default function PortalPage() {
           <div className="adm-dash-v2">
             {/* 4 Booking KPIs */}
             <div className="adm-kpi-grid adm-kpi-grid-4">
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-blue">
-                  <Calendar size={18} />
-                </div>
-                <div className="adm-kpi-label">Total Bookings</div>
-                <div className="adm-kpi-val">{stats.totalBookings}</div>
-                <div className="adm-kpi-trend">All rental orders</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-amber">
-                  <Clock size={18} />
-                </div>
-                <div className="adm-kpi-label">Pending Approval</div>
-                <div className="adm-kpi-val">{stats.pendingCount}</div>
-                <div className="adm-kpi-trend">Awaiting confirmation</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-purple">
-                  <Truck size={18} />
-                </div>
-                <div className="adm-kpi-label">Active / In-Transit</div>
-                <div className="adm-kpi-val">{stats.activeRentals}</div>
-                <div className="adm-kpi-trend">Prep &amp; out for delivery</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-teal">
-                  <CheckCircle2 size={18} />
-                </div>
-                <div className="adm-kpi-label">Delivered</div>
-                <div className="adm-kpi-val">{stats.deliveredCount}</div>
-                <div className="adm-kpi-trend">Completed deliveries</div>
-              </div>
+              <AdmKpiCard
+                idx={0}
+                icon={Calendar}
+                tone="blue"
+                label="Total Bookings"
+                value={stats.totalBookings}
+                trend="All rental orders"
+                sub="Live order book"
+                onClick={() => setStatusFilter('All')}
+                actionLabel="Show all"
+              />
+              <AdmKpiCard
+                idx={1}
+                icon={Clock}
+                tone="amber"
+                label="Pending Approval"
+                value={stats.pendingCount}
+                trend="Awaiting confirmation"
+                sub="Needs action"
+                onClick={() => setStatusFilter('pending')}
+                actionLabel="Filter"
+              />
+              <AdmKpiCard
+                idx={2}
+                icon={Truck}
+                tone="purple"
+                label="Active / In-Transit"
+                value={stats.activeRentals}
+                trend="Prep & out for delivery"
+                sub="Active fleet"
+                onClick={() => setStatusFilter('confirmed')}
+                actionLabel="Filter"
+              />
+              <AdmKpiCard
+                idx={3}
+                icon={CheckCircle2}
+                tone="teal"
+                label="Delivered"
+                value={stats.deliveredCount}
+                trend="Completed deliveries"
+                sub="Fulfilled"
+                onClick={() => setStatusFilter('delivered')}
+                actionLabel="Filter"
+              />
             </div>
 
             {/* Filter Bar */}
@@ -1857,11 +2647,66 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Bookings Count */}
-            <p style={{ fontSize: 12, color: '#7a7065', marginBottom: 14 }}>
-              Showing <strong>{filteredBookings.length}</strong> of{' '}
-              <strong>{allBookings.length}</strong> bookings
-            </p>
+            {/* Bookings Count & Bulk Actions Toolbar */}
+            <div className="adm-bulk-toolbar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {filteredBookings.length > 0 && (
+                  <label className="adm-check-all">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredBookings.length > 0 &&
+                        filteredBookings.every((b) => selectedBookings.includes(b.id))
+                      }
+                      onChange={(e) =>
+                        setSelectedBookings(
+                          e.target.checked ? filteredBookings.map((b) => b.id) : []
+                        )
+                      }
+                    />
+                    <span>Select All</span>
+                  </label>
+                )}
+                <p style={{ fontSize: 12, color: '#7a7065', margin: 0 }}>
+                  Showing <strong>{filteredBookings.length}</strong> of{' '}
+                  <strong>{allBookings.length}</strong> bookings
+                </p>
+              </div>
+
+              <div className="adm-bulk-actions">
+                {selectedBookings.length > 0 && (
+                  <>
+                    <span className="adm-bulk-count">{selectedBookings.length} selected</span>
+                    {(data?.actions || ['confirmed', 'preparing', 'out_for_delivery', 'delivered'])
+                      .filter((st) => st !== 'cancelled')
+                      .map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          className="adm-bulk-btn"
+                          onClick={() => handleBulkBookingStatus(st)}
+                        >
+                          Mark {nice(st)}
+                        </button>
+                      ))}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="adm-bulk-btn adm-export-btn"
+                  onClick={() =>
+                    exportBookingsCsv(
+                      selectedBookings.length
+                        ? filteredBookings.filter((b) => selectedBookings.includes(b.id))
+                        : filteredBookings
+                    )
+                  }
+                >
+                  <Download size={13} />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
 
             {/* Bookings Cards */}
             {!filteredBookings.length ? (
@@ -1878,6 +2723,18 @@ export default function PortalPage() {
                   {/* Card Header */}
                   <div className="adm-booking-header">
                     <div className="adm-booking-id-row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select booking ${b.id}`}
+                        checked={selectedBookings.includes(b.id)}
+                        onChange={(e) =>
+                          setSelectedBookings((prev) =>
+                            e.target.checked
+                              ? [...prev, b.id]
+                              : prev.filter((id) => id !== b.id)
+                          )
+                        }
+                      />
                       <span className="adm-booking-id">{b.id}</span>
                       <span className={`badge-status badge-${b.status}`}>
                         {nice(b.status)}
@@ -2009,6 +2866,38 @@ export default function PortalPage() {
                         </select>
                       )}
 
+                      <button
+                        type="button"
+                        className="adm-mini-btn"
+                        style={{ width: '100%', justifyContent: 'center' }}
+                        onClick={() => setInvoiceBooking(b)}
+                      >
+                        <Download size={12} /> Packing Slip / Invoice
+                      </button>
+
+                      {isDelivery && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, width: '100%' }}>
+                          <a
+                            className="adm-mini-btn"
+                            style={{ justifyContent: 'center', textDecoration: 'none' }}
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              `${b.customer?.address || ''} ${b.customer?.city || ''} ${b.customer?.pin || ''}`
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            📍 Map
+                          </a>
+                          <a
+                            className="adm-mini-btn ok"
+                            style={{ justifyContent: 'center', textDecoration: 'none' }}
+                            href={`tel:${b.customer?.phone || ''}`}
+                          >
+                            📞 Call
+                          </a>
+                        </div>
+                      )}
+
                       {isAdmin && (
                         <button
                           className="adm-delete-btn"
@@ -2032,53 +2921,53 @@ export default function PortalPage() {
           <div className="adm-dash-v2">
             {/* 4 Product KPIs */}
             <div className="adm-kpi-grid adm-kpi-grid-4">
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-rose">
-                  <Package size={18} />
-                </div>
-                <div className="adm-kpi-label">Total Products</div>
-                <div className="adm-kpi-val">{allProducts.length}</div>
-                <div className="adm-kpi-trend">Live catalog</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-purple">
-                  <LayoutGrid size={18} />
-                </div>
-                <div className="adm-kpi-label">Categories</div>
-                <div className="adm-kpi-val">
-                  {new Set(allProducts.map((p) => p.category)).size}
-                </div>
-                <div className="adm-kpi-trend">Active edits</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-amber">
-                  <AlertTriangle size={18} />
-                </div>
-                <div className="adm-kpi-label">Low Stock (&lt;3)</div>
-                <div className="adm-kpi-val">
-                  {allProducts.filter((p) => Number(p.stock ?? 4) < 3).length}
-                </div>
-                <div className="adm-kpi-trend">Restock watch</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-teal">
-                  <IndianRupee size={18} />
-                </div>
-                <div className="adm-kpi-label">Avg Rental Price</div>
-                <div className="adm-kpi-val">
-                  {rs(
-                    allProducts.length
-                      ? Math.round(
-                          allProducts.reduce(
-                            (s, p) => s + Number(p.price || 0),
-                            0
-                          ) / allProducts.length
-                        )
-                      : 0
-                  )}
-                </div>
-                <div className="adm-kpi-trend">Per 3-day rental</div>
-              </div>
+              <AdmKpiCard
+                idx={0}
+                icon={Package}
+                tone="rose"
+                label="Total Products"
+                value={allProducts.length}
+                trend="Live catalog"
+                sub="All designer looks"
+                onClick={() => setProdCategory('All')}
+                actionLabel="All"
+              />
+              <AdmKpiCard
+                idx={1}
+                icon={LayoutGrid}
+                tone="purple"
+                label="Categories"
+                value={new Set(allProducts.map((p) => p.category)).size}
+                trend="Active edits"
+                sub="Curated collections"
+              />
+              <AdmKpiCard
+                idx={2}
+                icon={AlertTriangle}
+                tone="amber"
+                label="Low Stock (<3)"
+                value={allProducts.filter((p) => Number(p.stock ?? 4) < 3).length}
+                trend="Restock watch"
+                sub="Inventory alert"
+              />
+              <AdmKpiCard
+                idx={3}
+                icon={IndianRupee}
+                tone="teal"
+                label="Avg Rental Price"
+                value={rs(
+                  allProducts.length
+                    ? Math.round(
+                        allProducts.reduce(
+                          (s, p) => s + Number(p.price || 0),
+                          0
+                        ) / allProducts.length
+                      )
+                    : 0
+                )}
+                trend="Per 3-day rental"
+                sub="Catalog average"
+              />
             </div>
 
             {/* Filter Bar + View Switch + Create CTA */}
@@ -2266,44 +3155,42 @@ export default function PortalPage() {
         {tab === 'Returns' && (isAdmin || isDelivery) && (
           <div className="adm-dash-v2">
             <div className="adm-kpi-grid adm-kpi-grid-4">
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-purple">
-                  <RotateCcw size={18} />
-                </div>
-                <div className="adm-kpi-label">Return Requests</div>
-                <div className="adm-kpi-val">{allReturns.length}</div>
-                <div className="adm-kpi-trend">Total raised</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-amber">
-                  <Clock size={18} />
-                </div>
-                <div className="adm-kpi-label">Pickup Pending</div>
-                <div className="adm-kpi-val">
-                  {allReturns.filter((r) => (r.step || 1) <= 2).length}
-                </div>
-                <div className="adm-kpi-trend">Courier queue</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-blue">
-                  <Package size={18} />
-                </div>
-                <div className="adm-kpi-label">Under Inspection</div>
-                <div className="adm-kpi-val">
-                  {allReturns.filter((r) => r.step === 3).length}
-                </div>
-                <div className="adm-kpi-trend">Quality check</div>
-              </div>
-              <div className="adm-kpi-card">
-                <div className="adm-kpi-icon tone-teal">
-                  <CheckCircle2 size={18} />
-                </div>
-                <div className="adm-kpi-label">Refunds Processed</div>
-                <div className="adm-kpi-val">
-                  {allReturns.filter((r) => r.step === 4).length}
-                </div>
-                <div className="adm-kpi-trend">Settled to customer</div>
-              </div>
+              <AdmKpiCard
+                idx={0}
+                icon={RotateCcw}
+                tone="purple"
+                label="Return Requests"
+                value={allReturns.length}
+                trend="Total raised"
+                sub="Reverse logistics"
+              />
+              <AdmKpiCard
+                idx={1}
+                icon={Clock}
+                tone="amber"
+                label="Pickup Pending"
+                value={allReturns.filter((r) => (r.step || 1) <= 2).length}
+                trend="Courier queue"
+                sub="Awaiting pickup"
+              />
+              <AdmKpiCard
+                idx={2}
+                icon={Package}
+                tone="blue"
+                label="Under Inspection"
+                value={allReturns.filter((r) => r.step === 3).length}
+                trend="Quality check"
+                sub="Sanitise & verify"
+              />
+              <AdmKpiCard
+                idx={3}
+                icon={CheckCircle2}
+                tone="teal"
+                label="Refunds Processed"
+                value={allReturns.filter((r) => r.step === 4).length}
+                trend="Settled to customer"
+                sub="Completed"
+              />
             </div>
 
             <div className="adm-panel-card">
@@ -2560,68 +3447,205 @@ export default function PortalPage() {
             return { ...u, orderCount: userOrders.length, totalSpent };
           });
           const q = searchQuery.toLowerCase();
-          const filteredCustomers = mergedCustomers.filter(
-            (u) =>
+          const filteredCustomers = mergedCustomers.filter((u) => {
+            const matchQ =
               !q ||
               u.name.toLowerCase().includes(q) ||
               u.email.toLowerCase().includes(q) ||
               u.phone.includes(q) ||
-              u.city.toLowerCase().includes(q)
-          );
+              u.city.toLowerCase().includes(q);
+            const matchSeg =
+              custSegment === 'All' ||
+              (custSegment === 'Active Renters' && u.orderCount > 0) ||
+              (custSegment === 'Repeat (2+)' && u.orderCount > 1) ||
+              (custSegment === 'Zero Orders' && u.orderCount === 0);
+            return matchQ && matchSeg;
+          });
           const totalCustSpent = mergedCustomers.reduce(
             (s, c) => s + c.totalSpent,
             0
           );
+          const activeRentersCount = mergedCustomers.filter(
+            (c) => c.orderCount > 0
+          ).length;
           const repeatCount = mergedCustomers.filter(
             (c) => c.orderCount > 1
           ).length;
 
+          const custKpiCards = [
+            {
+              label: 'Total Customers',
+              val: mergedCustomers.length,
+              trend: 'Signed up + renters',
+              sub: 'Directory synced',
+              icon: Users,
+              tone: 'purple',
+              color: '#7c3aed',
+              path: 'M2,22 C14,20 22,13 34,15 C46,17 56,7 72,4',
+              seg: 'All',
+            },
+            {
+              label: 'Active Renters',
+              val: activeRentersCount,
+              trend: `${mergedCustomers.length ? Math.round((activeRentersCount / mergedCustomers.length) * 100) : 0}% conversion`,
+              sub: 'With bookings',
+              icon: CheckCircle2,
+              tone: 'teal',
+              color: '#0d9488',
+              path: 'M2,20 C16,18 24,20 36,12 C48,6 58,9 72,4',
+              seg: 'Active Renters',
+            },
+            {
+              label: 'Customer LTV',
+              val: rs(totalCustSpent),
+              trend: `Avg ${rs(activeRentersCount ? Math.round(totalCustSpent / activeRentersCount) : 0)}`,
+              sub: 'Total rental value',
+              icon: IndianRupee,
+              tone: 'amber',
+              color: '#b18a51',
+              path: 'M2,22 C16,20 26,14 40,12 C52,10 60,5 72,2',
+              seg: 'All',
+            },
+            {
+              label: 'Repeat Customers',
+              val: repeatCount,
+              trend: '2+ bookings',
+              sub: 'Loyal members',
+              icon: Sparkles,
+              tone: 'blue',
+              color: '#2563eb',
+              path: 'M2,21 C15,17 28,19 42,10 C54,5 62,8 72,4',
+              seg: 'Repeat (2+)',
+            },
+          ];
+
+          const exportCustomersCsv = () => {
+            const headers = ['Name', 'Email', 'Phone', 'City', 'Orders', 'Total Spent'];
+            const rows = filteredCustomers.map((c) => [
+              `"${(c.name || '').replace(/"/g, '""')}"`,
+              c.email,
+              c.phone,
+              c.city,
+              c.orderCount,
+              c.totalSpent,
+            ]);
+            const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'stylezora-customers.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+            notify(`Exported ${filteredCustomers.length} customers to CSV`);
+          };
+
           return (
             <div className="adm-dash-v2">
               <div className="adm-kpi-grid adm-kpi-grid-4">
-                <div className="adm-kpi-card">
-                  <div className="adm-kpi-icon tone-purple">
-                    <Users size={18} />
-                  </div>
-                  <div className="adm-kpi-label">Total Customers</div>
-                  <div className="adm-kpi-val">{mergedCustomers.length}</div>
-                  <div className="adm-kpi-trend">Signed up + renters</div>
-                </div>
-                <div className="adm-kpi-card">
-                  <div className="adm-kpi-icon tone-teal">
-                    <CheckCircle2 size={18} />
-                  </div>
-                  <div className="adm-kpi-label">Active Renters</div>
-                  <div className="adm-kpi-val">
-                    {mergedCustomers.filter((c) => c.orderCount > 0).length}
-                  </div>
-                  <div className="adm-kpi-trend">With bookings</div>
-                </div>
-                <div className="adm-kpi-card">
-                  <div className="adm-kpi-icon tone-amber">
-                    <IndianRupee size={18} />
-                  </div>
-                  <div className="adm-kpi-label">Customer LTV</div>
-                  <div className="adm-kpi-val">{rs(totalCustSpent)}</div>
-                  <div className="adm-kpi-trend">Total rental value</div>
-                </div>
-                <div className="adm-kpi-card">
-                  <div className="adm-kpi-icon tone-blue">
-                    <Sparkles size={18} />
-                  </div>
-                  <div className="adm-kpi-label">Repeat Customers</div>
-                  <div className="adm-kpi-val">{repeatCount}</div>
-                  <div className="adm-kpi-trend">2+ bookings</div>
-                </div>
+                {custKpiCards.map((k, idx) => {
+                  const Icon = k.icon;
+                  return (
+                    <button
+                      type="button"
+                      key={k.label}
+                      className="adm-kpi-card adm-kpi-link adm-kpi-v3"
+                      onClick={() => setCustSegment(k.seg)}
+                    >
+                      <div className="adm-kpi-top-row">
+                        <div className={`adm-kpi-icon tone-${k.tone}`}>
+                          <Icon size={17} />
+                        </div>
+                        <span className="adm-kpi-trend-pill">↑ {k.trend}</span>
+                      </div>
+                      <div className="adm-kpi-mid-row">
+                        <div>
+                          <div className="adm-kpi-label">{k.label}</div>
+                          <div className="adm-kpi-val">{k.val}</div>
+                        </div>
+                        <svg className="adm-kpi-spark" viewBox="0 0 74 28" aria-hidden="true">
+                          <defs>
+                            <linearGradient id={`szCustKpi-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor={k.color} stopOpacity="0.28" />
+                              <stop offset="100%" stopColor={k.color} stopOpacity="0.01" />
+                            </linearGradient>
+                          </defs>
+                          <path
+                            className="adm-spark-area"
+                            d={`${k.path} L72,26 L2,26 Z`}
+                            fill={`url(#szCustKpi-${idx})`}
+                          />
+                          <path
+                            className="adm-spark-line"
+                            d={k.path}
+                            fill="none"
+                            stroke={k.color}
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                          />
+                          <circle
+                            className="adm-spark-pulse"
+                            cx="72"
+                            cy={k.path.split(',').pop()}
+                            r="4.5"
+                            fill={k.color}
+                          />
+                          <circle
+                            cx="72"
+                            cy={k.path.split(',').pop()}
+                            r="2.4"
+                            fill="#fff"
+                            stroke={k.color}
+                            strokeWidth="1.8"
+                          />
+                        </svg>
+                      </div>
+                      <div className="adm-kpi-foot">
+                        <span className="adm-kpi-sub">{k.sub}</span>
+                        <span className="adm-kpi-goto">
+                          Filter <ArrowRight size={11} />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="adm-panel-card">
-                <div className="adm-panel-head">
-                  <h3>Customers Directory ({filteredCustomers.length})</h3>
+                <div className="adm-panel-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>
+                      Customers Directory ({filteredCustomers.length})
+                    </h3>
+                    <small className="adm-card-sub">
+                      Click any segment pill to filter signed-up members &amp; renters
+                    </small>
+                  </div>
+                  <div className="adm-cust-toolbar">
+                    <div className="adm-cust-filters">
+                      {['All', 'Active Renters', 'Repeat (2+)', 'Zero Orders'].map((seg) => (
+                        <button
+                          key={seg}
+                          type="button"
+                          className={`adm-pill ${custSegment === seg ? 'active' : ''}`}
+                          onClick={() => setCustSegment(seg)}
+                        >
+                          {seg}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="adm-cmd-btn"
+                      onClick={exportCustomersCsv}
+                    >
+                      <Download size={13} /> Export CSV
+                    </button>
+                  </div>
                 </div>
                 {!filteredCustomers.length ? (
                   <p style={{ color: '#888', fontStyle: 'italic' }}>
-                    No customers match your search yet.
+                    No customers match your filter yet.
                   </p>
                 ) : (
                   <div className="adm-table-wrap">
@@ -2629,6 +3653,7 @@ export default function PortalPage() {
                       <thead>
                         <tr>
                           <th>Customer</th>
+                          <th>Tier</th>
                           <th>Contact</th>
                           <th>City</th>
                           <th>Orders</th>
@@ -2637,7 +3662,14 @@ export default function PortalPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredCustomers.map((u, i) => (
+                        {filteredCustomers.map((u, i) => {
+                          const tier =
+                            u.orderCount >= 2
+                              ? { label: 'Privé VIP', cls: 'vip' }
+                              : u.orderCount === 1
+                              ? { label: 'Active', cls: 'active' }
+                              : { label: 'New', cls: 'new' };
+                          return (
                           <tr key={i}>
                             <td>
                               <div className="adm-prod-cell">
@@ -2646,7 +3678,7 @@ export default function PortalPage() {
                                 </span>
                                 <div>
                                   <strong>{u.name}</strong>
-                                  <div style={{ fontSize: 10, color: '#8c8275' }}>
+                                  <div style={{ fontSize: 10.5, color: '#8c8275' }}>
                                     Joined{' '}
                                     {new Date(u.createdAt).toLocaleDateString('en-IN')}
                                   </div>
@@ -2654,14 +3686,20 @@ export default function PortalPage() {
                               </div>
                             </td>
                             <td>
-                              <div>{u.email}</div>
+                              <span className={`adm-tier-badge ${tier.cls}`}>
+                                {tier.label}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ fontWeight: 600, color: '#171513' }}>{u.email}</div>
                               <div style={{ fontSize: 11, color: '#6b7280' }}>
                                 {u.phone}
                               </div>
                             </td>
                             <td>{u.city}</td>
                             <td>
-                              <strong>{u.orderCount}</strong> bookings
+                              <strong>{u.orderCount}</strong>{' '}
+                              {u.orderCount === 1 ? 'booking' : 'bookings'}
                             </td>
                             <td>
                               <strong>{rs(u.totalSpent)}</strong>
@@ -2676,7 +3714,7 @@ export default function PortalPage() {
                                   setTab('Bookings');
                                 }}
                               >
-                                View Orders
+                                Orders
                               </button>
                               {u.phone !== '—' && (
                                 <a
@@ -2691,7 +3729,8 @@ export default function PortalPage() {
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2701,15 +3740,17 @@ export default function PortalPage() {
           );
         })()}
 
-        {/* All Additional Working Tabs (Vendors, Categories, Payments, Inventory, Damage, Settlements, Coupons, Banners, Reports, Tickets, Roles, Settings) */}
+        {/* All Additional Working Tabs (Vendors, Categories, Payments, Inventory, Damage, Settlements, Coupons, Banners, Reports, Tickets, Roles, Audit Log, Settings) */}
         <PortalExtraTabs
           tab={tab}
+          call={call}
           notify={notify}
           allBookings={allBookings}
           allProducts={allProducts}
           partnerListings={data?.partnerListings || []}
           updatePartnerListing={updatePartnerListing}
           setTab={setTab}
+          setSearchQuery={setSearchQuery}
           setData={setData}
           categoriesList={categoriesList}
           setCategoriesList={setCategoriesList}
@@ -2723,19 +3764,145 @@ export default function PortalPage() {
           setDamageList={setDamageList}
           settlementsList={settlementsList}
           setSettlementsList={setSettlementsList}
+          transactionsList={transactionsList}
+          setTransactionsList={setTransactionsList}
           ticketsList={ticketsList}
           setTicketsList={setTicketsList}
+          reviewsList={reviewsList}
+          setReviewsList={setReviewsList}
+          auditLogs={auditLogs}
+          setAuditLogs={setAuditLogs}
+          permMatrix={permMatrix}
+          setPermMatrix={setPermMatrix}
           settings={settings}
           setSettings={setSettings}
           role={role}
           session={session}
           onUpdateProfile={updateProfile}
           onSwitchRole={(rKey) => {
-            const found = ROLES_INFO.find((x) => x.role === rKey);
-            if (found) handleLogin(null, found.email, found.pass);
+            window.location.href = `/${rKey}`;
           }}
         />
       </main>
+
+      {invoiceBooking && (
+        <div
+          className="adm-modal-backdrop"
+          onClick={() => setInvoiceBooking(null)}
+        >
+          <div
+            className="adm-modal adm-invoice-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ STYLEZORA TAX INVOICE &amp; PACKING SLIP</span>
+                <h2 style={{ margin: '2px 0 0' }}>Order {invoiceBooking.id}</h2>
+              </div>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setInvoiceBooking(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="adm-invoice-body">
+              <div className="adm-invoice-meta-grid">
+                <div>
+                  <small>BILL TO / DELIVER TO</small>
+                  <strong>{invoiceBooking.customer?.name}</strong>
+                  <p>{invoiceBooking.customer?.address}</p>
+                  <p>
+                    {invoiceBooking.customer?.city}, {invoiceBooking.customer?.state} -{' '}
+                    {invoiceBooking.customer?.pin}
+                  </p>
+                  <p>Phone: {invoiceBooking.customer?.phone}</p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <small>DISPATCH DETAILS</small>
+                  <p>
+                    Status: <strong>{nice(invoiceBooking.status)}</strong>
+                  </p>
+                  <p>
+                    Slot: <strong>{invoiceBooking.deliverySlot || 'Standard'}</strong>
+                  </p>
+                  <p>
+                    Payment: <strong>{invoiceBooking.paymentMethod || 'UPI'}</strong>
+                  </p>
+                  <p>
+                    Date:{' '}
+                    {invoiceBooking.createdAt
+                      ? new Date(invoiceBooking.createdAt).toLocaleDateString('en-IN')
+                      : 'Today'}
+                  </p>
+                </div>
+              </div>
+
+              <table className="adm-table" style={{ marginTop: 14 }}>
+                <thead>
+                  <tr>
+                    <th>Outfit</th>
+                    <th>Size</th>
+                    <th>Window</th>
+                    <th>Start Date</th>
+                    <th>Qty</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(invoiceBooking.items || []).map((it, idx) => (
+                    <tr key={idx}>
+                      <td><strong>{it.name}</strong></td>
+                      <td>{it.size || 'M'}</td>
+                      <td>{it.rental || '3 days'}</td>
+                      <td>{it.startDate || '—'}</td>
+                      <td>{it.qty || 1}</td>
+                      <td><strong>{rs((it.price || 0) * (it.qty || 1))}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="adm-invoice-totals">
+                <div>
+                  <span>Base Rental (Excl. GST)</span>
+                  <span>{rs(Math.round((invoiceBooking.total || 0) / 1.18))}</span>
+                </div>
+                <div>
+                  <span>GST (18% Included)</span>
+                  <span>{rs((invoiceBooking.total || 0) - Math.round((invoiceBooking.total || 0) / 1.18))}</span>
+                </div>
+                <div className="grand">
+                  <strong>Grand Total</strong>
+                  <strong>{rs(invoiceBooking.total || 0)}</strong>
+                </div>
+              </div>
+              {invoiceBooking.occasionNote && (
+                <p className="adm-invoice-note">
+                  <strong>Styling / Occasion Note:</strong> {invoiceBooking.occasionNote}
+                </p>
+              )}
+            </div>
+            <div className="adm-outfit-footer-v2">
+              <button
+                type="button"
+                className="adm-btn-refresh"
+                onClick={() => setInvoiceBooking(null)}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="adm-btn-primary"
+                onClick={() => window.print()}
+              >
+                <Download size={14} /> Print / Save PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ======================================================== */}
       {/* MODAL: ADD / EDIT OUTFIT IN CATALOG                      */}
@@ -2748,14 +3915,18 @@ export default function PortalPage() {
             setEditingProductId(null);
           }}
         >
-          <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="adm-modal-head">
-              <h2>
-                {editingProductId !== null
-                  ? 'Edit Outfit Details'
-                  : 'Add New Outfit to Catalog'}
-              </h2>
+          <div className="adm-modal adm-outfit-modal-v2" onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head adm-outfit-head-v2">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ CATALOG STUDIO</span>
+                <h2 style={{ margin: '2px 0 0' }}>
+                  {editingProductId !== null
+                    ? 'Edit Outfit Details'
+                    : 'Add New Outfit to Catalog'}
+                </h2>
+              </div>
               <button
+                type="button"
                 className="adm-modal-close"
                 onClick={() => {
                   setShowProductModal(false);
@@ -2766,164 +3937,392 @@ export default function PortalPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveProduct}>
-              <div className="adm-form-grid">
-                <label className="wide">
-                  Outfit / Product Name *
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Royal Ruby Bridal Velvet Lehenga"
-                    value={prodForm.name}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, name: e.target.value })
-                    }
-                  />
-                </label>
+            <form onSubmit={handleSaveProduct} className="adm-outfit-form-v2">
+              <div className="adm-outfit-studio-grid">
+                {/* Left Column: Live Storefront Card Preview & Media Uploader */}
+                <div className="adm-outfit-left-col">
+                  <div className="adm-live-preview-box">
+                    <div className="adm-live-preview-label">LIVE STOREFRONT PREVIEW</div>
+                    <div className="adm-live-card-mock">
+                      <div className="adm-live-card-img">
+                        {prodForm.image ? (
+                          <img src={prodForm.image} alt="Outfit preview" />
+                        ) : (
+                          <div className="adm-live-img-empty">Upload Photo</div>
+                        )}
+                        <span className="adm-live-tag">{prodForm.tag || 'New Arrival'}</span>
+                        {Number(prodForm.mrp) > Number(prodForm.price) && Number(prodForm.price) > 0 && (
+                          <span className="adm-live-save">
+                            SAVE {Math.round(((Number(prodForm.mrp) - Number(prodForm.price)) / Number(prodForm.mrp)) * 100)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="adm-live-card-body">
+                        <div className="adm-live-cat">
+                          {(prodForm.category || 'LEHENGAS').toUpperCase()} · {prodForm.gender || 'Women'}
+                        </div>
+                        <h4>{prodForm.name || 'Designer Rental Outfit'}</h4>
+                        <div className="adm-live-sizes">
+                          {(prodForm.sizes || ['S', 'M', 'L']).slice(0, 4).map((s) => (
+                            <span key={s}>{s}</span>
+                          ))}
+                        </div>
+                        <div className="adm-live-price-row">
+                          <strong>₹{Number(prodForm.price || 2499).toLocaleString('en-IN')}</strong>
+                          {Number(prodForm.mrp) > 0 && (
+                            <del>₹{Number(prodForm.mrp).toLocaleString('en-IN')}</del>
+                          )}
+                          <small>/ {prodForm.days || '3 days'}</small>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-                <label>
-                  Category *
-                  <select
-                    value={prodForm.category}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, category: e.target.value })
-                    }
-                  >
-                    <option value="Lehengas">Lehengas</option>
-                    <option value="Menswear">Menswear (Sherwanis)</option>
-                    <option value="Gowns">Gowns</option>
-                    <option value="Sarees">Sarees</option>
-                    <option value="Anarkalis">Anarkalis</option>
-                    <option value="Jewellery">Jewellery &amp; Accessories</option>
-                  </select>
-                </label>
-
-                <label>
-                  Collection Tag
-                  <select
-                    value={prodForm.tag}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, tag: e.target.value })
-                    }
-                  >
-                    <option value="New Arrival">New Arrival</option>
-                    <option value="Bestseller">Bestseller</option>
-                    <option value="Trending">Trending</option>
-                    <option value="Premium">Premium</option>
-                    <option value="Wedding Edit">Wedding Edit</option>
-                  </select>
-                </label>
-
-                <label>
-                  Rental Price (₹ per 3 days) *
-                  <input
-                    type="number"
-                    required
-                    placeholder="2499"
-                    value={prodForm.price}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, price: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label>
-                  Original MRP / Retail Value (₹)
-                  <input
-                    type="number"
-                    placeholder="8999"
-                    value={prodForm.mrp}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, mrp: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label>
-                  Stock Quantity
-                  <input
-                    type="number"
-                    min="0"
-                    value={prodForm.stock}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, stock: Number(e.target.value) })
-                    }
-                  />
-                </label>
-
-                <div className="adm-size-field">
-                  <span>Available Sizes</span>
-                  <div className="adm-size-toggle-row">
-                    {['XS', 'S', 'M', 'L', 'XL', 'Free Size'].map((sz) => {
-                      const on = (prodForm.sizes || []).includes(sz);
-                      return (
-                        <button
-                          type="button"
-                          key={sz}
-                          className={on ? 'active' : ''}
-                          onClick={() =>
-                            setProdForm((f) => ({
-                              ...f,
-                              sizes: on
-                                ? f.sizes.filter((x) => x !== sz)
-                                : [...(f.sizes || []), sz],
-                            }))
+                  <div className="adm-prod-upload-box">
+                    <div className="adm-prod-upload-head">
+                      <span>Photos &amp; Gallery *</span>
+                      <label className="adm-cat-feat-check">
+                        <input
+                          type="checkbox"
+                          checked={!!prodForm.featured}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, featured: e.target.checked })
                           }
-                        >
-                          {sz}
-                        </button>
-                      );
-                    })}
+                        />
+                        <span>★ Home Spotlight</span>
+                      </label>
+                    </div>
+
+                    <div className="adm-prod-upload-inputs">
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <label className="adm-cat-upload-btn">
+                          <ImageIcon size={14} />
+                          <span>Upload Photo</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 1.5 * 1024 * 1024) {
+                                notify('Please choose an image under 1.5 MB');
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () =>
+                                setProdForm((f) => ({ ...f, image: String(reader.result || '') }));
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                        <label className="adm-cat-upload-btn">
+                          <Plus size={14} />
+                          <span>Gallery ({(prodForm.gallery || []).length}/3)</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if ((prodForm.gallery || []).length >= 3) {
+                                notify('Maximum 3 extra gallery photos allowed');
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () =>
+                                setProdForm((f) => ({
+                                  ...f,
+                                  gallery: [...(f.gallery || []), String(reader.result || '')].slice(0, 3),
+                                }));
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Or paste Image URL (https://...)"
+                        value={prodForm.image?.startsWith('data:') ? 'Uploaded Image (ready)' : prodForm.image}
+                        onChange={(e) =>
+                          setProdForm({ ...prodForm, image: e.target.value })
+                        }
+                      />
+                      {(prodForm.gallery || []).length > 0 && (
+                        <div className="adm-prod-gallery-strip">
+                          {prodForm.gallery.map((g, gi) => (
+                            <div key={gi} className="adm-cat-preview-chip">
+                              <img src={g} alt={`Gallery ${gi + 1}`} />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProdForm((f) => ({
+                                    ...f,
+                                    gallery: f.gallery.filter((_, idx) => idx !== gi),
+                                  }))
+                                }
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="adm-preset-row">
+                        <span style={{ fontSize: 10, color: '#888', alignSelf: 'center' }}>
+                          Quick presets:
+                        </span>
+                        {PHOTO_PRESETS.map((p) => (
+                          <button
+                            type="button"
+                            key={p.name}
+                            className="adm-preset-btn"
+                            onClick={() =>
+                              setProdForm({
+                                ...prodForm,
+                                image: p.url,
+                                category: p.cat,
+                                name: prodForm.name || p.name,
+                              })
+                            }
+                          >
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <label className="wide">
-                  Image URL
-                  <input
-                    type="url"
-                    required
-                    value={prodForm.image}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, image: e.target.value })
-                    }
-                  />
-                  <div className="adm-preset-row">
-                    <span style={{ fontSize: 10, color: '#888', alignSelf: 'center' }}>
-                      Or choose sample photo:
-                    </span>
-                    {PHOTO_PRESETS.map((p) => (
-                      <button
-                        type="button"
-                        key={p.name}
-                        className="adm-preset-btn"
-                        onClick={() =>
-                          setProdForm({
-                            ...prodForm,
-                            image: p.url,
-                            category: p.cat,
-                            name: prodForm.name || p.name,
-                          })
-                        }
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
-                </label>
+                {/* Right Column: Structured Form Fields */}
+                <div className="adm-outfit-right-col">
+                  <div className="adm-outfit-section">
+                    <h4>1. Outfit Identity</h4>
+                    <div className="adm-form-grid">
+                      <label className="wide">
+                        Outfit / Product Name *
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Royal Ruby Bridal Velvet Lehenga"
+                          value={prodForm.name}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, name: e.target.value })
+                          }
+                        />
+                      </label>
 
-                <label className="wide">
-                  Description
-                  <textarea
-                    placeholder="Describe embroidery, fabric, and ideal occasions..."
-                    value={prodForm.desc}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, desc: e.target.value })
-                    }
-                  />
-                </label>
+                      <label>
+                        Category *
+                        <select
+                          value={prodForm.category}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, category: e.target.value })
+                          }
+                        >
+                          {Array.from(
+                            new Set([
+                              'Lehengas',
+                              'Menswear',
+                              'Gowns',
+                              'Sarees',
+                              'Anarkalis',
+                              'Kids',
+                              'Watches',
+                              'Footwear',
+                              'Accessories',
+                              'Jewellery',
+                              ...(categoriesList || []).map((c) => c.name),
+                            ])
+                          ).map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Collection Tag
+                        <select
+                          value={prodForm.tag}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, tag: e.target.value })
+                          }
+                        >
+                          <option value="New Arrival">New Arrival</option>
+                          <option value="Bestseller">Bestseller</option>
+                          <option value="Trending">Trending</option>
+                          <option value="Premium">Premium</option>
+                          <option value="Wedding Edit">Wedding Edit</option>
+                        </select>
+                      </label>
+
+                      <label>
+                        Target Audience
+                        <select
+                          value={prodForm.gender || 'Women'}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, gender: e.target.value })
+                          }
+                        >
+                          <option value="Women">Women</option>
+                          <option value="Men">Men</option>
+                          <option value="Kids">Kids</option>
+                          <option value="Unisex">Unisex</option>
+                        </select>
+                      </label>
+
+                      <label>
+                        Occasion Edit
+                        <select
+                          value={prodForm.occasion || 'Wedding'}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, occasion: e.target.value })
+                          }
+                        >
+                          <option value="Wedding">Wedding &amp; Bridal</option>
+                          <option value="Sangeet">Sangeet &amp; Mehendi</option>
+                          <option value="Cocktail">Cocktail &amp; Reception</option>
+                          <option value="Festive">Festive &amp; Puja</option>
+                          <option value="Party">After-Hours / Party</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="adm-outfit-section">
+                    <h4>2. Rental Pricing &amp; Stock</h4>
+                    <div className="adm-form-grid">
+                      <label>
+                        Rental Price (₹) *
+                        <input
+                          type="number"
+                          required
+                          placeholder="2499"
+                          value={prodForm.price}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, price: e.target.value })
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        Original MRP (₹){' '}
+                        {Number(prodForm.mrp) > Number(prodForm.price) && Number(prodForm.price) > 0 && (
+                          <span className="adm-save-hint">
+                            Save {Math.round(((Number(prodForm.mrp) - Number(prodForm.price)) / Number(prodForm.mrp)) * 100)}%
+                          </span>
+                        )}
+                        <input
+                          type="number"
+                          placeholder="8999"
+                          value={prodForm.mrp}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, mrp: e.target.value })
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        Rental Window
+                        <select
+                          value={prodForm.days || '3 days'}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, days: e.target.value })
+                          }
+                        >
+                          <option value="3 days">3 Days</option>
+                          <option value="4 days">4 Days</option>
+                          <option value="7 days">7 Days</option>
+                        </select>
+                      </label>
+
+                      <label>
+                        Security Deposit (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0 (Zero Deposit)"
+                          value={prodForm.deposit ?? 0}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, deposit: Number(e.target.value) })
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        Stock Quantity
+                        <input
+                          type="number"
+                          min="0"
+                          value={prodForm.stock}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, stock: Number(e.target.value) })
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        Fabric &amp; Color
+                        <input
+                          type="text"
+                          placeholder="e.g. Raw Silk · Crimson Red"
+                          value={prodForm.fabric || ''}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, fabric: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="adm-outfit-section">
+                    <h4>3. Sizes &amp; Styling Notes</h4>
+                    <div className="adm-size-field" style={{ marginBottom: 10 }}>
+                      <span>Available Sizes</span>
+                      <div className="adm-size-toggle-row">
+                        {['XS', 'S', 'M', 'L', 'XL', 'Free Size'].map((sz) => {
+                          const on = (prodForm.sizes || []).includes(sz);
+                          return (
+                            <button
+                              type="button"
+                              key={sz}
+                              className={on ? 'active' : ''}
+                              onClick={() =>
+                                setProdForm((f) => ({
+                                  ...f,
+                                  sizes: on
+                                    ? f.sizes.filter((x) => x !== sz)
+                                    : [...(f.sizes || []), sz],
+                                }))
+                              }
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <label className="adm-desc-label">
+                      <span>Description</span>
+                      <textarea
+                        rows={3}
+                        placeholder="Describe embroidery, fabric, and ideal occasions..."
+                        value={prodForm.desc}
+                        onChange={(e) =>
+                          setProdForm({ ...prodForm, desc: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
 
-              <div style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+              <div className="adm-outfit-footer-v2">
                 <button
                   type="button"
                   className="adm-btn-refresh"
