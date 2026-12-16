@@ -384,7 +384,7 @@ function App() {
     ]);
     notify('Added to your bag');
   };
-
+  
   const rentNow = (p = selected) => {
     if (!authUser) {
       notify('Please sign in to rent this look');
@@ -634,7 +634,7 @@ function App() {
             setSelected(item);
             go('Product Details');
           }}
-        />
+        /> 
       );
     }
     if (page === 'Shopping Bag') {
@@ -661,7 +661,7 @@ function App() {
           setCart={setCart}
           step={step}
           setStep={setStep}
-          checkoutData={checkoutData}
+          checkoutData={checkoutData} 
           setCheckoutData={setCheckoutData}
           updateCheckout={updateCheckout}
           validateCheckout={validateCheckout}
@@ -686,11 +686,12 @@ function App() {
           renderCard={renderCard}
           saved={saved}
           bookings={bookings}
+          setBookings={setBookings}
           returnRequests={returnRequests}
           setReturnRequests={setReturnRequests}
           returnBooking={returnBooking}
           setReturnBooking={setReturnBooking}
-          returnReason={returnReason}
+          returnReason={returnReason} 
           setReturnReason={setReturnReason}
           returnNotes={returnNotes}
           setReturnNotes={setReturnNotes}
@@ -729,6 +730,7 @@ function App() {
         savedCount={saved.length}
         cartCount={cart.length}
         authUser={authUser}
+        profile={profile}
         query={query}
         setQuery={setQuery}
         category={category}

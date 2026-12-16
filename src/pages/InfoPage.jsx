@@ -198,9 +198,17 @@ export default function InfoPage({ page, bookings, go, notify }) {
                 </p>
               </div>
               <div>
-                <small>PAYMENT PREFERENCE</small>
+                <small>PAYMENT BREAKDOWN</small>
                 <b>{latestBooking.paymentMethod}</b>
-                <p>Demo booking · No payment collected</p>
+                <p>
+                  20% Advance Paid: ₹
+                  {(latestBooking.paymentSummary?.advanceAmount ?? Math.round((latestBooking.total || 0) * 0.2)).toLocaleString('en-IN')}
+                  {' · '}Remaining 80%: ₹
+                  {(latestBooking.paymentSummary?.remainingAmount ?? Math.max(0, (latestBooking.total || 0) - Math.round((latestBooking.total || 0) * 0.2))).toLocaleString('en-IN')}
+                </p>
+                <p>
+                  Security Deposit: ₹{(latestBooking.paymentSummary?.securityDeposit || 0).toLocaleString('en-IN')}
+                </p>
                 <small>BOOKING DATE</small>
                 <b>
                   {new Date(latestBooking.createdAt).toLocaleDateString('en-IN')}

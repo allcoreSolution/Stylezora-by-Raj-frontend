@@ -208,6 +208,30 @@ export default function TrackPage() {
             </ol>
           )}
 
+          {/* Multi-Vendor Shipments Breakdown (Unified Group View) */}
+          {Array.isArray(b.groupOrders) && b.groupOrders.length > 1 && (
+            <div className="sz-track-items-box" style={{ marginBottom: 16 }}>
+              <h3>
+                <Package size={15} /> Multi-Vendor Shipments ({b.orderGroupId} · {b.groupOrders.length} Vendors)
+              </h3>
+              <div className="sz-track-items-list">
+                {b.groupOrders.map((goOrder) => (
+                  <div className="sz-track-item-row" key={goOrder.id}>
+                    <div className="sz-track-item-info">
+                      <strong>{goOrder.id} · {goOrder.vendorEmail}</strong>
+                      <small>
+                        Status: <b>{goOrder.status}</b> · Delivery: {goOrder.deliveryStatus}
+                        {goOrder.deliveryOtp ? ` · OTP: ${goOrder.deliveryOtp}` : ''}
+                      </small>
+                      <small>{(goOrder.items || []).map((it) => `${it.name} (${it.size})`).join(', ')}</small>
+                    </div>
+                    <b>₹{Number(goOrder.total || 0).toLocaleString('en-IN')}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* 2-Column Order Details */}
           <div className="sz-track-details-grid">
             <div className="sz-track-items-box">

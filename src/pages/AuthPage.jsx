@@ -32,6 +32,14 @@ export default function AuthPage({
   const [signupOtpSent, setSignupOtpSent] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(true);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
 
   const [form, setForm] = useState(() => {
     let savedEmail = '';
@@ -117,6 +125,7 @@ export default function AuthPage({
             body: { email },
           });
           setOtpSent(true);
+          setResendCooldown(res.cooldownSeconds || 45);
           setInfoBanner(res.message || `6-digit OTP sent to ${email}`);
           notify?.(`OTP sent to ${email}`);
         } else {
@@ -139,6 +148,7 @@ export default function AuthPage({
             body: { email },
           });
           setResetSent(true);
+          setResendCooldown(res.cooldownSeconds || 45);
           setInfoBanner(res.message || `Password reset code sent to ${email}`);
           notify?.(`Reset code sent to ${email}`);
         } else {
@@ -183,6 +193,7 @@ export default function AuthPage({
             },
           });
           setSignupOtpSent(true);
+          setResendCooldown(res.cooldownSeconds || 45);
           setInfoBanner(res.message || `6-digit verification OTP sent to ${email}`);
           notify?.(`OTP sent to ${email}`);
           return;
@@ -236,6 +247,43 @@ export default function AuthPage({
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    const email = form.email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email) || resendCooldown > 0 || resending) return;
+    setError('');
+    setResending(true);
+    try {
+      let res;
+      if (mode === 'signup') {
+        res = await apiRequest('/auth/send-signup-otp', {
+          method: 'POST',
+          body: {
+            name: form.name.trim(),
+            email,
+            phone: form.phone.replace(/\D/g, ''),
+          },
+        });
+      } else if (mode === 'forgot') {
+        res = await apiRequest('/auth/forgot-password', {
+          method: 'POST',
+          body: { email },
+        });
+      } else {
+        res = await apiRequest('/auth/send-otp', {
+          method: 'POST',
+          body: { email },
+        });
+      }
+      setResendCooldown(res.cooldownSeconds || 45);
+      setInfoBanner(res.message || `New OTP sent to ${email}`);
+      notify?.(`New OTP sent to ${email}`);
+    } catch (err) {
+      setError(err?.message || 'Could not resend OTP');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -416,6 +464,23 @@ export default function AuthPage({
                     }
                     placeholder="Enter 6-digit OTP from Gmail/Email"
                   />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                  <small style={{ fontSize: 11, color: '#7a7065' }}>
+                    {mode === 'forgot' ? 'Valid for 15 minutes' : 'Valid for 10 minutes'}
+                  </small>
+                  <button
+                    type="button"
+                    className="sz-forgot-link"
+                    disabled={resendCooldown > 0 || resending}
+                    onClick={handleResendOtp}
+                  >
+                    {resending
+                      ? 'Resending...'
+                      : resendCooldown > 0
+                      ? `Resend OTP in ${resendCooldown}s`
+                      : 'Resend OTP'}
+                  </button>
                 </div>
               </label>
             )}

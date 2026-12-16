@@ -1222,6 +1222,9 @@ export default function PortalExtraTabs({
       if (payFilter === 'Paid') return t.status === 'Paid';
       if (payFilter === 'COD Pending') return t.status === 'COD Pending';
       if (payFilter === 'Refunded') return t.status === 'Refunded';
+      if (payFilter === 'Advance') return t.stage === 'advance';
+      if (payFilter === 'Remaining') return t.stage === 'final';
+      if (payFilter === 'Deposit') return Number(t.depositComponent || 0) !== 0;
       if (payFilter === 'UPI')
         return String(t.method || '').toLowerCase().includes('upi');
       if (payFilter === 'Card')
@@ -1271,7 +1274,7 @@ export default function PortalExtraTabs({
                 onChange={(e) => setPaySearch(e.target.value)}
               />
               <div className="adm-role-switcher">
-                {['All', 'Paid', 'COD Pending', 'Refunded', 'UPI', 'Card', 'COD'].map((f) => (
+                {['All', 'Advance', 'Remaining', 'Deposit', 'Paid', 'COD Pending', 'Refunded', 'UPI', 'COD'].map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -1308,7 +1311,14 @@ export default function PortalExtraTabs({
                     <td><strong>{t.id}</strong></td>
                     <td>{t.bookingId}</td>
                     <td>{t.customer || 'Customer'}</td>
-                    <td>{t.method || 'UPI / Card'}</td>
+                    <td>
+                      {t.method || 'UPI / Card'}
+                      {t.stage && (
+                        <small style={{ display: 'block', fontSize: 11, color: '#7a7065', textTransform: 'uppercase' }}>
+                          {t.stage === 'advance' ? '20% Advance' : t.stage === 'final' ? '80% + Deposit' : t.stage}
+                        </small>
+                      )}
+                    </td>
                     <td><strong>{rs(t.amount)}</strong></td>
                     <td style={{ color: '#6b6053' }}>{rs(t.commission || 0)}</td>
                     <td><strong style={{ color: '#15803d' }}>{rs(t.netPayout ?? t.amount)}</strong></td>
@@ -1371,67 +1381,143 @@ export default function PortalExtraTabs({
           </div>
         </div>
 
-        {receiptTxn && (
-          <div className="adm-modal-backdrop" onClick={() => setReceiptTxn(null)}>
-            <div className="adm-modal adm-invoice-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="adm-modal-head">
+        {receiptTxn && (() => {
+          const linkedBooking = (allBookings || []).find((b) => b.id === receiptTxn.bookingId);
+          const stageLabel =
+            receiptTxn.stage === 'advance'
+              ? '20% Advance Payment'
+              : receiptTxn.stage === 'final'
+              ? 'Remaining 80% + Deposit'
+              : receiptTxn.stage === 'extension'
+              ? 'Rental Extension'
+              : receiptTxn.stage === 'refund'
+              ? 'Refund Entry'
+              : 'Rental Payment';
+          return (
+          <div className="sz-modal-backdrop" onClick={() => setReceiptTxn(null)}>
+            <div className="sz-receipt-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="sz-receipt-head">
                 <div>
-                  <span className="adm-welcome-kicker-v3">✦ STYLEZORA PAYMENT RECEIPT</span>
-                  <h2 style={{ margin: '2px 0 0' }}>{receiptTxn.id}</h2>
+                  <span className="sz-receipt-kicker">✦ STYLEZORA OFFICIAL PAYMENT RECEIPT</span>
+                  <h2>{receiptTxn.id}</h2>
+                  <small>
+                    {stageLabel} · {receiptTxn.createdAt ? new Date(receiptTxn.createdAt).toLocaleString('en-IN') : 'Today'}
+                    {receiptTxn.gatewayRef ? ` · Ref: ${receiptTxn.gatewayRef}` : ''}
+                  </small>
                 </div>
-                <button
-                  type="button"
-                  className="adm-modal-close"
-                  onClick={() => setReceiptTxn(null)}
-                >
-                  ×
-                </button>
-              </div>
-              <div className="adm-invoice-body">
-                <div className="adm-invoice-meta-grid">
-                  <div>
-                    <small>CUSTOMER &amp; BOOKING</small>
-                    <strong>{receiptTxn.customer || 'Customer'}</strong>
-                    <p>Booking Ref: <strong>{receiptTxn.bookingId}</strong></p>
-                    <p>Method: {receiptTxn.method || 'UPI'}</p>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <small>TRANSACTION STATUS</small>
-                    <p><strong>{receiptTxn.status}</strong></p>
-                    <p>
-                      Date:{' '}
-                      {receiptTxn.createdAt
-                        ? new Date(receiptTxn.createdAt).toLocaleString('en-IN')
-                        : 'Today'}
-                    </p>
-                  </div>
-                </div>
-                <div className="adm-invoice-totals" style={{ maxWidth: '100%', marginTop: 14 }}>
-                  <div>
-                    <span>Gross Rental Collected</span>
-                    <span>{rs(receiptTxn.amount)}</span>
-                  </div>
-                  <div>
-                    <span>Platform Commission</span>
-                    <span>-{rs(receiptTxn.commission || 0)}</span>
-                  </div>
-                  <div className="grand">
-                    <strong>Net Vendor Share</strong>
-                    <strong>{rs(receiptTxn.netPayout ?? receiptTxn.amount)}</strong>
-                  </div>
+                <div className="sz-receipt-head-right">
+                  <span className="sz-receipt-status">{receiptTxn.status}</span>
+                  <button
+                    type="button"
+                    className="sz-receipt-close"
+                    onClick={() => setReceiptTxn(null)}
+                    aria-label="Close"
+                  >
+                    ×
+                  </button>
                 </div>
               </div>
-              <div className="adm-outfit-footer-v2">
-                <button type="button" className="adm-btn-refresh" onClick={() => setReceiptTxn(null)}>
+
+              <div className="sz-receipt-body">
+                <div className="sz-receipt-meta-grid">
+                  <div className="sz-receipt-box">
+                    <small>CUSTOMER DETAILS</small>
+                    <b>{linkedBooking?.customer?.name || receiptTxn.customer || 'Customer'}</b>
+                    <p>{linkedBooking?.customer?.phone || '—'} · {linkedBooking?.customer?.email || receiptTxn.customerEmail || '—'}</p>
+                    {linkedBooking?.customer?.address && (
+                      <p>
+                        {linkedBooking.customer.address}, {linkedBooking.customer.city}{' '}
+                        {linkedBooking.customer.pin || ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="sz-receipt-box">
+                    <small>BOOKING &amp; VENDOR</small>
+                    <b>Booking Ref: {receiptTxn.bookingId || '—'}</b>
+                    <p>Vendor: {linkedBooking?.vendorEmail || receiptTxn.vendorEmail || 'StyleZora Boutique'}</p>
+                    <p>Booking Status: <strong>{linkedBooking?.status || 'Recorded'}</strong></p>
+                  </div>
+                  <div className="sz-receipt-box">
+                    <small>PAYMENT CHANNEL</small>
+                    <b>{receiptTxn.method || 'UPI / Card'}</b>
+                    <p>Stage: {stageLabel}</p>
+                    {linkedBooking?.deliverySlot && <p>Slot: {linkedBooking.deliverySlot}</p>}
+                  </div>
+                </div>
+
+                {linkedBooking?.items?.length > 0 && (
+                  <div className="sz-receipt-table-wrap">
+                    <table className="sz-receipt-table">
+                      <thead>
+                        <tr>
+                          <th>Booked Garment</th>
+                          <th>Size</th>
+                          <th>Qty</th>
+                          <th>Rental Window</th>
+                          <th style={{ textAlign: 'right' }}>Item Price</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {linkedBooking.items.map((it, idx) => (
+                          <tr key={it.id || idx}>
+                            <td>
+                              <div className="sz-receipt-item-cell">
+                                {it.image && <img src={it.image} alt={it.name} />}
+                                <div>
+                                  <b>{it.name}</b>
+                                  <small>{it.rental || '3 days'}</small>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{it.size || 'M'}</td>
+                            <td>{it.qty || 1}</td>
+                            <td>{it.startDate || '—'}{it.endDate ? ` → ${it.endDate}` : ''}</td>
+                            <td style={{ textAlign: 'right' }}><strong>{rs((it.price || 0) * (it.qty || 1))}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="sz-receipt-fin-grid">
+                  <div className="sz-receipt-notes">
+                    <div className="sz-receipt-note-pill">
+                      <span>
+                        <b>Ledger Record:</b> This transaction ({receiptTxn.id}) is synced with the StyleZora financial ledger and audit trail.
+                        {receiptTxn.reason ? ` Note: ${receiptTxn.reason}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="sz-receipt-totals">
+                    <p><span>Gross Amount</span><b>{rs(receiptTxn.amount)}</b></p>
+                    {receiptTxn.rentalComponent !== undefined && (
+                      <p><span>Rental Component</span><b>{rs(receiptTxn.rentalComponent)}</b></p>
+                    )}
+                    {Number(receiptTxn.depositComponent || 0) !== 0 && (
+                      <p><span>Security Deposit Component</span><b>{rs(receiptTxn.depositComponent)}</b></p>
+                    )}
+                    <p><span>Platform Commission</span><b>-{rs(receiptTxn.commission || 0)}</b></p>
+                    <div className="sz-receipt-grand">
+                      <span>Net Vendor Share</span>
+                      <strong>{rs(receiptTxn.netPayout ?? receiptTxn.amount)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sz-receipt-foot">
+                <button type="button" className="outline" onClick={() => setReceiptTxn(null)}>
                   Close
                 </button>
-                <button type="button" className="adm-btn-primary" onClick={() => window.print()}>
+                <button type="button" className="btn-dark" onClick={() => window.print()}>
                   <Download size={14} /> Print / Save PDF
                 </button>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     );
   }
@@ -3732,6 +3818,70 @@ export default function PortalExtraTabs({
                   }
                 />
               </label>
+              <label>
+                Boutique / Pickup Address
+                <input
+                  value={profileForm.pickupAddress || ''}
+                  placeholder="e.g., 42 Linking Road, Bandra West"
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, pickupAddress: e.target.value }))
+                  }
+                />
+              </label>
+              <label>
+                Store Timings
+                <input
+                  value={profileForm.storeTimings || ''}
+                  placeholder="e.g., Mon–Sun · 10 AM – 8 PM"
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, storeTimings: e.target.value }))
+                  }
+                />
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                Instagram / Website Handle
+                <input
+                  value={profileForm.socialHandle || ''}
+                  placeholder="e.g., @royalcouture.mumbai"
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, socialHandle: e.target.value }))
+                  }
+                />
+              </label>
+              {role === 'delivery' && (
+                <>
+                  <label>
+                    Vehicle Type &amp; Number
+                    <input
+                      value={profileForm.vehicleInfo || ''}
+                      placeholder="e.g., Bike · DL-01-AB-4521"
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, vehicleInfo: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Assigned Delivery Zones / PINs
+                    <input
+                      value={profileForm.deliveryZones || ''}
+                      placeholder="e.g., South Delhi, Noida, Gurugram"
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, deliveryZones: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="adm-perm-row" style={{ gridColumn: '1 / -1', marginTop: 4 }}>
+                    <span>On-Duty Status (Receive live dispatch &amp; return pickup assignments)</span>
+                    <input
+                      type="checkbox"
+                      checked={profileForm.onDuty !== false}
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, onDuty: e.target.checked }))
+                      }
+                    />
+                  </label>
+                </>
+              )}
             </div>
 
             <div className="adm-settings-actions">

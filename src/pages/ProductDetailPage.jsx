@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { IMG, products } from '../data/products';
+import { apiRequest } from '../api/client';
 import { detectLiveLocation, lookupPincode } from '../utils/location';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -122,6 +123,29 @@ export default function ProductDetailPage({
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    let live = true;
+    apiRequest(`/reviews?productId=${encodeURIComponent(selected.id)}`)
+      .then((list) => {
+        if (!live || !Array.isArray(list)) return;
+        const mapped = list.map((rv) => ({
+          id: rv.id,
+          author: rv.customer || 'Customer',
+          city: rv.city || 'India',
+          occasion: rv.occasion || 'Celebration',
+          rating: Number(rv.rating || 5),
+          fit: rv.fit || 'True to size',
+          text: rv.comment,
+          reply: rv.reply || '',
+          repliedBy: rv.repliedBy || '',
+        }));
+        setReviews([...mapped, ...INITIAL_REVIEWS]);
+      })
+      .catch(() => {
+        if (live) setReviews(INITIAL_REVIEWS);
+      });
+    return () => {
+      live = false;
+    };
   }, [selected.id]);
 
   // GSAP entrance & scroll animations
@@ -198,6 +222,40 @@ export default function ProductDetailPage({
 
   const rentalDays = parseInt(rental, 10) || 3;
   const todayIso = new Date().toISOString().split('T')[0];
+  const [availInfo, setAvailInfo] = useState(null);
+  const [calDays, setCalDays] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(
+      `/availability-calendar?productId=${encodeURIComponent(selected.id)}&size=${encodeURIComponent(size || '')}&days=14`
+    )
+      .then((res) => {
+        if (active && Array.isArray(res?.calendar)) setCalDays(res.calendar);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selected.id, size]);
+
+  useEffect(() => {
+    if (!startDate) {
+      setAvailInfo(null);
+      return;
+    }
+    let active = true;
+    apiRequest(
+      `/check-availability?productId=${encodeURIComponent(selected.id)}&productName=${encodeURIComponent(selected.name || '')}&size=${encodeURIComponent(size || '')}&startDate=${encodeURIComponent(startDate)}&days=${rentalDays}`
+    )
+      .then((res) => {
+        if (active) setAvailInfo(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selected.id, selected.name, size, startDate, rentalDays]);
   const deliveryDisplay = formatShortDate(startDate, 0);
   const returnDisplay = formatShortDate(startDate, rentalDays);
 
@@ -275,27 +333,51 @@ export default function ProductDetailPage({
     }
   };
 
-  const submitReview = (e) => {
+  const submitReview = async (e) => {
     e.preventDefault();
     if (!reviewForm.author.trim() || !reviewForm.text.trim()) {
       notify?.('Please enter your name and review.');
       return;
     }
-    setReviews((prev) => [
-      {
-        id: 'r-' + Date.now(),
-        author: reviewForm.author.trim(),
-        city: reviewForm.city.trim() || 'India',
-        occasion: reviewForm.occasion,
-        rating: 5,
-        fit: 'True to size',
-        text: reviewForm.text.trim(),
-      },
-      ...prev,
-    ]);
+    const payload = {
+      productId: selected.id,
+      productName: selected.name,
+      customer: reviewForm.author.trim(),
+      rating: 5,
+      comment: reviewForm.text.trim(),
+    };
+    try {
+      const savedRev = await apiRequest('/reviews', { method: 'POST', body: payload });
+      setReviews((prev) => [
+        {
+          id: savedRev?.id || 'r-' + Date.now(),
+          author: payload.customer,
+          city: reviewForm.city.trim() || 'India',
+          occasion: reviewForm.occasion,
+          rating: 5,
+          fit: 'True to size',
+          text: payload.comment,
+        },
+        ...prev,
+      ]);
+      notify?.('Thank you! Your review is live & saved.');
+    } catch {
+      setReviews((prev) => [
+        {
+          id: 'r-' + Date.now(),
+          author: payload.customer,
+          city: reviewForm.city.trim() || 'India',
+          occasion: reviewForm.occasion,
+          rating: 5,
+          fit: 'True to size',
+          text: payload.comment,
+        },
+        ...prev,
+      ]);
+      notify?.('Thank you! Your review has been added.');
+    }
     setReviewForm({ author: '', city: '', occasion: 'Wedding', text: '' });
     setReviewOpen(false);
-    notify?.('Thank you! Your review has been added.');
   };
 
   return (
@@ -518,6 +600,42 @@ export default function ProductDetailPage({
                 onChange={(e) => setStartDate(e.target.value)}
               />
             </div>
+
+            {availInfo && (
+              <div className={`pdp-avail-badge ${availInfo.available ? 'ok' : 'bad'}`}>
+                {availInfo.available
+                  ? `✓ Available: ${availInfo.remainingQty} of ${availInfo.totalStock} unit(s) free for ${availInfo.startDate} – ${availInfo.endDate}`
+                  : availInfo.blocked
+                  ? `✕ Dates blocked by vendor (${availInfo.startDate} – ${availInfo.endDate})`
+                  : `✕ Sold out for ${availInfo.startDate} – ${availInfo.endDate} (0 of ${availInfo.totalStock} left)`}
+              </div>
+            )}
+
+            {calDays.length > 0 && (
+              <div className="pdp-cal-wrap">
+                <small>NEXT 14 DAYS LIVE AVAILABILITY (TAP TO SELECT)</small>
+                <div className="pdp-cal-grid">
+                  {calDays.map((d) => {
+                    const dt = new Date(`${d.date}T00:00:00`);
+                    const dayNum = dt.getDate();
+                    const mon = dt.toLocaleDateString('en-IN', { month: 'short' });
+                    return (
+                      <button
+                        type="button"
+                        key={d.date}
+                        disabled={!d.available}
+                        className={`pdp-cal-day ${startDate === d.date ? 'sel' : ''} ${d.available ? 'ok' : 'off'}`}
+                        onClick={() => setStartDate(d.date)}
+                        title={`${d.date}: ${d.remainingQty}/${d.totalStock} available`}
+                      >
+                        <b>{dayNum}</b>
+                        <span>{mon}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {deliveryDisplay && (
               <div className="rental-timeline-card">
@@ -814,6 +932,12 @@ export default function ProductDetailPage({
                 <span>{r.fit}</span>
               </div>
               <p>“{r.text}”</p>
+              {r.reply && (
+                <div className="adm-review-reply-box" style={{ marginTop: 6 }}>
+                  <small>BOUTIQUE REPLY ({r.repliedBy || 'StyleZora'})</small>
+                  <p style={{ margin: 0, fontSize: 12 }}>{r.reply}</p>
+                </div>
+              )}
               <div className="pdp-review-meta">
                 <b>{r.author}</b>
                 <small>

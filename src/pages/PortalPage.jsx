@@ -47,6 +47,8 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import PortalExtraTabs from '../components/PortalExtraTabs';
+import UpiQrPaymentModal from '../components/UpiQrPaymentModal';
+import BookingReceiptModal from '../components/BookingReceiptModal';
 import AdmKpiCard from '../components/AdmKpiCard';
 import {
   DEFAULT_BANNERS,
@@ -162,7 +164,15 @@ export default function PortalPage({ portalMode = 'all' }) {
     city: '',
     password: '',
     confirmPassword: '',
+    code: '',
   });
+  const [partnerOtpSent, setPartnerOtpSent] = useState(false);
+  const [partnerCooldown, setPartnerCooldown] = useState(0);
+  useEffect(() => {
+    if (partnerCooldown <= 0) return;
+    const t = setTimeout(() => setPartnerCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [partnerCooldown]);
   const [data, setData] = useState(null);
   const [tab, setTab] = useState(() => {
     try {
@@ -197,6 +207,60 @@ export default function PortalPage({ portalMode = 'all' }) {
   const dashRef = useRef(null);
   const [isLiveApi, setIsLiveApi] = useState(false);
   const [lastSynced, setLastSynced] = useState('');
+  const [inspectionBooking, setInspectionBooking] = useState(null);
+  const [inspectionForm, setInspectionForm] = useState({
+    action: 'schedule',
+    scheduledDate: '',
+    scheduledTime: '11:00 AM',
+    notes: '',
+  });
+  const [refundBooking, setRefundBooking] = useState(null);
+  const [refundForm, setRefundForm] = useState({
+    refundAmount: 0,
+    depositRefundAmount: 0,
+    reason: 'Manual refund / deposit release by Admin',
+  });
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [partnerForm, setPartnerForm] = useState({
+    productId: '',
+    size: 'M',
+    rental: '3 days',
+    startDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    customerName: '',
+    customerEmail: '',
+    customerPhone: '',
+    customerCity: 'Mumbai',
+    customerPin: '400001',
+    customerAddress: '',
+  });
+  const [portalCollectBooking, setPortalCollectBooking] = useState(null);
+  const [portalCollecting, setPortalCollecting] = useState(false);
+  const [returnPickupBooking, setReturnPickupBooking] = useState(null);
+  const [returnPickupForm, setReturnPickupForm] = useState({
+    action: 'accept',
+    returnOtp: '',
+    tagIntact: true,
+    noStains: true,
+    noTears: true,
+    accessoriesComplete: true,
+    pickupNote: '',
+  });
+  const [returnInspBooking, setReturnInspBooking] = useState(null);
+  const [returnInspForm, setReturnInspForm] = useState({
+    productReceived: true,
+    correctProductVerified: true,
+    sizeVariantVerified: true,
+    goodCondition: true,
+    fabricIntact: true,
+    noStains: true,
+    noTears: true,
+    accessoriesComplete: true,
+    partsComplete: true,
+    noOtherDamage: true,
+    outcome: 'GOOD',
+    recommendedDeduction: 0,
+    notes: '',
+  });
 
   const [categoriesList, setCategoriesList] = useState(DEFAULT_CATEGORIES);
   const [vendorsList, setVendorsList] = useState(DEFAULT_VENDORS);
@@ -208,6 +272,10 @@ export default function PortalPage({ portalMode = 'all' }) {
   const [ticketsList, setTicketsList] = useState(DEFAULT_TICKETS);
   const [reviewsList, setReviewsList] = useState([]);
   const [invoiceBooking, setInvoiceBooking] = useState(null);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [podBooking, setPodBooking] = useState(null);
+  const [podForm, setPodForm] = useState({ otp: '', note: '', photo: '' });
+  const [returnChecks, setReturnChecks] = useState({});
   const [auditLogs, setAuditLogs] = useState([]);
   const [permMatrix, setPermMatrix] = useState({
     vendorManageProducts: true,
@@ -700,6 +768,23 @@ export default function PortalPage({ portalMode = 'all' }) {
     setMsg('');
     setLoading(true);
     try {
+      if (!partnerOtpSent) {
+        const otpRes = await call('/auth/partner-send-otp', 'POST', {
+          role: portalMode,
+          name: regForm.name.trim(),
+          businessName: regForm.businessName.trim(),
+          email: regForm.email.trim().toLowerCase(),
+          phone: cleanPhone,
+        });
+        setPartnerOtpSent(true);
+        setPartnerCooldown(otpRes.cooldownSeconds || 45);
+        notify(otpRes.message || `Verification OTP sent to ${regForm.email.trim().toLowerCase()}`);
+        return;
+      }
+      if (String(regForm.code || '').trim().length !== 6) {
+        notify('Enter the 6-digit verification OTP sent to your email');
+        return;
+      }
       const res = await call('/auth/partner-register', 'POST', {
         role: portalMode,
         name: regForm.name.trim(),
@@ -708,10 +793,12 @@ export default function PortalPage({ portalMode = 'all' }) {
         phone: cleanPhone,
         city: regForm.city.trim() || 'New Delhi',
         password: regForm.password,
+        code: String(regForm.code || '').trim(),
       });
       const s = mergeSavedProfile(res);
       sessionStorage.setItem(sessionKey, JSON.stringify(s));
       setSession(s);
+      setPartnerOtpSent(false);
       notify(`Welcome to StyleZora, ${s.user.name}!`);
     } catch (x) {
       notify(x?.message || 'Registration failed. Please check your details.');
@@ -1169,6 +1256,49 @@ export default function PortalPage({ portalMode = 'all' }) {
                   </label>
                 </div>
 
+                {partnerOtpSent && (
+                  <label>
+                    <span>6-Digit Partner Verification OTP *</span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <input
+                        required
+                        maxLength={6}
+                        inputMode="numeric"
+                        value={regForm.code}
+                        onChange={(e) =>
+                          setRegForm((f) => ({
+                            ...f,
+                            code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }))
+                        }
+                        placeholder="Enter 6-digit OTP from email"
+                      />
+                      <button
+                        type="button"
+                        className="adm-mini-btn"
+                        disabled={partnerCooldown > 0 || loading}
+                        onClick={async () => {
+                          try {
+                            const otpRes = await call('/auth/partner-send-otp', 'POST', {
+                              role: portalMode,
+                              name: regForm.name.trim(),
+                              businessName: regForm.businessName.trim(),
+                              email: regForm.email.trim().toLowerCase(),
+                              phone: regForm.phone.replace(/\D/g, ''),
+                            });
+                            setPartnerCooldown(otpRes.cooldownSeconds || 45);
+                            notify(otpRes.message || 'New OTP sent!');
+                          } catch (err) {
+                            notify(err?.message || 'Could not resend OTP');
+                          }
+                        }}
+                      >
+                        {partnerCooldown > 0 ? `Resend (${partnerCooldown}s)` : 'Resend OTP'}
+                      </button>
+                    </div>
+                  </label>
+                )}
+
                 {msg && <p className="portal-error" role="alert">{msg}</p>}
 
                 <button className="sz-portal-submit-v2" disabled={loading}>
@@ -1462,7 +1592,7 @@ export default function PortalPage({ portalMode = 'all' }) {
     { id: 'Products', label: 'Products', icon: ShoppingBag, roles: ['admin', 'vendor'] },
     { id: 'Categories', label: 'Categories', icon: LayoutGrid, roles: ['admin', 'vendor'] },
     { id: 'Bookings', label: 'Bookings & Rentals', icon: Calendar },
-    { id: 'Payments', label: 'Payments', icon: CreditCard, roles: ['admin', 'vendor'] },
+    { id: 'Payments', label: isDelivery ? 'COD & Payments' : 'Payments', icon: CreditCard, roles: ['admin', 'vendor', 'delivery'] },
     { id: 'Returns', label: 'Returns & Refunds', icon: RotateCcw, roles: ['admin', 'delivery'] },
     { id: 'Inventory', label: 'Inventory', icon: Package, roles: ['admin', 'vendor'] },
     { id: 'Damage Reports', label: 'Damage Reports', icon: AlertTriangle, roles: ['admin', 'vendor', 'delivery'] },
@@ -1599,14 +1729,76 @@ export default function PortalPage({ portalMode = 'all' }) {
               <RefreshCw size={12} className={loading ? 'adm-spin' : ''} />
               <span>Refresh</span>
             </button>
-            <button
-              className="adm-bell-btn"
-              onClick={() => setTab('Support Tickets')}
-              aria-label="Notifications"
-            >
-              <Bell size={16} />
-              {openTicketCount > 0 && <span>{openTicketCount}</span>}
-            </button>
+            <div className="adm-bell-wrap" style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="adm-bell-btn"
+                onClick={() => setBellOpen((v) => !v)}
+                aria-label="Notifications"
+              >
+                <Bell size={16} />
+                {(openTicketCount + stats.pendingCount + (stats.returnsCount || 0)) > 0 && (
+                  <span>{openTicketCount + stats.pendingCount + (stats.returnsCount || 0)}</span>
+                )}
+              </button>
+              {bellOpen && (
+                <div className="adm-bell-popover">
+                  <div className="adm-bell-head">
+                    <strong>Live Alerts</strong>
+                    <button type="button" onClick={() => setBellOpen(false)}>×</button>
+                  </div>
+                  <button
+                    type="button"
+                    className="adm-bell-item"
+                    onClick={() => {
+                      setStatusFilter('pending');
+                      setTab('Bookings');
+                      setBellOpen(false);
+                    }}
+                  >
+                    <span>Pending Bookings</span>
+                    <b>{stats.pendingCount}</b>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-bell-item"
+                    onClick={() => {
+                      setTab('Support Tickets');
+                      setBellOpen(false);
+                    }}
+                  >
+                    <span>Open Support Tickets</span>
+                    <b>{openTicketCount}</b>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-bell-item"
+                    onClick={() => {
+                      setTab(isDelivery ? 'Returns' : 'Inventory');
+                      setBellOpen(false);
+                    }}
+                  >
+                    <span>{isDelivery ? 'Pending Return Pickups' : 'Low Stock Outfits (≤3)'}</span>
+                    <b>
+                      {isDelivery
+                        ? stats.returnsCount || 0
+                        : allProducts.filter((p) => Number(p.stock ?? 4) <= 3).length}
+                    </b>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-bell-item"
+                    onClick={() => {
+                      setTab('Damage Reports');
+                      setBellOpen(false);
+                    }}
+                  >
+                    <span>Open Damage Claims</span>
+                    <b>{damageList.filter((d) => d.status !== 'Resolved').length}</b>
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="adm-profile-wrap" ref={profileWrapRef}>
               <button
                 type="button"
@@ -1774,6 +1966,11 @@ export default function PortalPage({ portalMode = 'all' }) {
                     <i /> {isLiveApi ? 'Live API' : 'Local Sync'}
                     {lastSynced ? ` · ${lastSynced}` : ''}
                   </span>
+                  {isDelivery && (
+                    <span className={`adm-sync-pill-v3 ${session.user?.onDuty !== false ? 'live' : ''}`}>
+                      <i /> {session.user?.onDuty !== false ? 'On Duty · Dispatch Ready' : 'Off Duty'}
+                    </span>
+                  )}
                 </div>
                 <h2>Welcome back, {session.user?.name || nice(role)}</h2>
                 <p>
@@ -2629,19 +2826,32 @@ export default function PortalPage({ portalMode = 'all' }) {
               <div className="adm-pills">
                 {[
                   'All',
-                  'pending',
-                  'confirmed',
-                  'preparing',
-                  'out_for_delivery',
-                  'delivered',
-                  'cancelled',
+                  'Pending Payment',
+                  'Booking Confirmed',
+                  'Inspection Pending',
+                  'Awaiting Customer Confirmation',
+                  'Awaiting Final Payment',
+                  'Ready for Pickup',
+                  'Out for Delivery',
+                  'Delivered',
+                  'Return Requested',
+                  'INSPECTION_PENDING',
+                  'VENDOR_ACCEPTED',
+                  'PREPARING',
+                  'READY_FOR_PICKUP',
+                  'Completed',
+                  'Refund Pending',
+                  'Refunded',
+                  'Cancelled',
+                  'REJECTED',
+                  'DISPUTED',
                 ].map((s) => (
                   <button
                     key={s}
                     className={`adm-pill ${statusFilter === s ? 'active' : ''}`}
                     onClick={() => setStatusFilter(s)}
                   >
-                    {s === 'All' ? 'All Orders' : nice(s)}
+                    {s === 'All' ? 'All Orders' : s}
                   </button>
                 ))}
               </div>
@@ -2671,6 +2881,21 @@ export default function PortalPage({ portalMode = 'all' }) {
                   Showing <strong>{filteredBookings.length}</strong> of{' '}
                   <strong>{allBookings.length}</strong> bookings
                 </p>
+                {!isDelivery && (
+                  <button
+                    type="button"
+                    className="adm-mini-btn"
+                    onClick={() => {
+                      setPartnerForm((p) => ({
+                        ...p,
+                        productId: p.productId || allProducts[0]?.id || '',
+                      }));
+                      setPartnerModalOpen(true);
+                    }}
+                  >
+                    <Plus size={12} /> Partner-Assisted Booking
+                  </button>
+                )}
               </div>
 
               <div className="adm-bulk-actions">
@@ -2781,6 +3006,29 @@ export default function PortalPage({ portalMode = 'all' }) {
                           Note: "{b.occasionNote}"
                         </p>
                       )}
+                      <div className="sz-card-meta-box">
+                        <small>LOGISTICS &amp; HANDOVER</small>
+                        <div className="sz-card-meta-grid">
+                          <span>Channel</span>
+                          <b>{b.bookingSource === 'partner_assisted' ? 'Partner-Assisted' : 'Self-Service'}</b>
+                          <span>Delivery</span>
+                          <b>{b.deliveryStatus || (b.status === 'Delivered' || b.status === 'delivered' ? 'DELIVERED' : 'PENDING')}</b>
+                          <span>Return</span>
+                          <b>{b.returnStatus || 'NONE'}</b>
+                          {b.deliveryOtp && (
+                            <>
+                              <span>Delivery OTP</span>
+                              <b className="sz-otp-chip">{b.deliveryOtp}</b>
+                            </>
+                          )}
+                          {b.returnOtp && (
+                            <>
+                              <span>Return OTP</span>
+                              <b className="sz-otp-chip">{b.returnOtp}</b>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Items Booked Column */}
@@ -2808,6 +3056,31 @@ export default function PortalPage({ portalMode = 'all' }) {
                           </div>
                         </div>
                       ))}
+                      <div className="sz-card-meta-box">
+                        <small>RENTAL &amp; INSPECTION SUMMARY</small>
+                        <div className="sz-card-meta-grid">
+                          <span>Vendor</span>
+                          <b>{b.vendorEmail || b.items?.[0]?.vendorEmail || 'vendor@stylezora.demo'}</b>
+                          <span>Window</span>
+                          <b>
+                            {b.items?.[0]?.startDate || '—'}
+                            {b.items?.[0]?.endDate ? ` → ${b.items[0].endDate}` : ` (${b.items?.[0]?.rental || '3 days'})`}
+                          </b>
+                          <span>Inspection</span>
+                          <b>{b.returnInspection?.outcome || b.inspection?.status || 'Not Scheduled'}</b>
+                          {b.orderGroupId && (
+                            <>
+                              <span>Group Order</span>
+                              <b>{b.orderGroupId}</b>
+                            </>
+                          )}
+                        </div>
+                        {Array.isArray(b.timeline) && b.timeline.length > 0 && (
+                          <div className="sz-card-last-event">
+                            Latest: {b.timeline[b.timeline.length - 1].note || b.timeline[b.timeline.length - 1].status}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Actions & Payment Column */}
@@ -2816,7 +3089,60 @@ export default function PortalPage({ portalMode = 'all' }) {
                       <div className="adm-booking-total">{rs(b.total)}</div>
                       <div className="adm-booking-payment">
                         {b.paymentMethod || 'UPI / Online'}
+                        {b.bookingSource === 'partner_assisted' ? ' · Partner-Assisted' : ''}
                       </div>
+                      {b.paymentSummary && (
+                        <div className="sz-portal-pay-pills">
+                          <span>20% Adv: ₹{b.paymentSummary.advanceAmount || 0} ({b.paymentSummary.advanceStatus || 'Pending'})</span>
+                          <span>80% Rem: ₹{b.paymentSummary.remainingAmount || 0} ({b.paymentSummary.finalStatus || 'Pending'})</span>
+                          <span>Deposit: ₹{b.paymentSummary.securityDeposit || 0} ({b.paymentSummary.depositStatus || '₹0'})</span>
+                        </div>
+                      )}
+                      {isDelivery && b.pickupAddress && (
+                        <div className="sz-portal-pickup">
+                          <small>PICKUP HUB</small>
+                          <span>{b.pickupAddress}</span>
+                        </div>
+                      )}
+
+                      {!isDelivery && ['Booking Confirmed', 'CONFIRMED', 'confirmed'].includes(b.status) && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, width: '100%' }}>
+                          <button
+                            type="button"
+                            className="adm-btn-primary"
+                            style={{ justifyContent: 'center', padding: '7px 8px', fontSize: 11 }}
+                            onClick={async () => {
+                              try {
+                                await call(`/bookings/${b.id}/vendor-decision`, 'POST', { decision: 'accept' });
+                                notify(`Booking ${b.id} accepted!`);
+                                loadData();
+                              } catch (err) {
+                                notify(err?.message || 'Could not accept booking');
+                              }
+                            }}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-mini-btn"
+                            style={{ justifyContent: 'center', padding: '7px 8px', fontSize: 11, color: '#b91c1c' }}
+                            onClick={async () => {
+                              const reason = window.prompt('Enter rejection reason (refund will be initiated if paid):', 'Out of stock / maintenance');
+                              if (!reason || !reason.trim()) return;
+                              try {
+                                await call(`/bookings/${b.id}/vendor-decision`, 'POST', { decision: 'reject', reason: reason.trim() });
+                                notify(`Booking ${b.id} rejected & refund initiated.`);
+                                loadData();
+                              } catch (err) {
+                                notify(err?.message || 'Could not reject booking');
+                              }
+                            }}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
 
                       {(() => {
                         const nextMap = {
@@ -2824,6 +3150,20 @@ export default function PortalPage({ portalMode = 'all' }) {
                           confirmed: ['preparing', 'Start Preparing'],
                           preparing: ['out_for_delivery', 'Dispatch Now'],
                           out_for_delivery: ['delivered', 'Mark Delivered'],
+                          'Booking Confirmed': ['PREPARING', 'Start Preparing'],
+                          CONFIRMED: ['VENDOR_ACCEPTED', 'Accept Booking'],
+                          VENDOR_ACCEPTED: ['PREPARING', 'Start Preparing'],
+                          PREPARING: ['READY_FOR_PICKUP', 'Mark Ready for Pickup'],
+                          READY_FOR_PICKUP: ['PICKED_UP', 'Mark Picked Up'],
+                          PICKED_UP: ['OUT_FOR_DELIVERY', 'Out for Delivery'],
+                          OUT_FOR_DELIVERY: ['DELIVERED', 'Mark Delivered'],
+                          'Ready for Pickup': ['Out for Delivery', 'Dispatch Now'],
+                          'Assigned for Delivery': ['Out for Delivery', 'Out for Delivery'],
+                          'Out for Delivery': ['Delivered', 'Mark Delivered'],
+                          Delivered: ['Rental Active', 'Start Rental'],
+                          DELIVERED: ['RENTAL_ACTIVE', 'Start Rental'],
+                          'Return Requested': ['Return Inspection', 'Inspect Return'],
+                          'Return Inspection': ['Completed', 'Complete Rental'],
                         };
                         const nextStep = nextMap[b.status];
                         if (
@@ -2836,9 +3176,22 @@ export default function PortalPage({ portalMode = 'all' }) {
                               type="button"
                               className="adm-btn-primary"
                               style={{ width: '100%', justifyContent: 'center' }}
-                              onClick={() =>
-                                updateBookingStatus(b.id, nextStep[0])
-                              }
+                              onClick={() => {
+                                if (nextStep[0] === 'delivered' || nextStep[0] === 'Delivered' || nextStep[0] === 'DELIVERED') {
+                                  setPodForm({ otp: '', note: '', photo: '' });
+                                  setPodBooking(b);
+                                } else if (nextStep[0] === 'Inspection Pending') {
+                                  setInspectionForm({
+                                    action: 'schedule',
+                                    scheduledDate: new Date().toISOString().slice(0, 10),
+                                    scheduledTime: '11:00 AM',
+                                    notes: b.inspection?.notes || '',
+                                  });
+                                  setInspectionBooking(b);
+                                } else {
+                                  updateBookingStatus(b.id, nextStep[0]);
+                                }
+                              }}
                             >
                               {nextStep[1]} <ArrowRight size={13} />
                             </button>
@@ -2846,6 +3199,152 @@ export default function PortalPage({ portalMode = 'all' }) {
                         }
                         return null;
                       })()}
+
+                      {!isDelivery && (
+                        <button
+                          type="button"
+                          className="adm-mini-btn"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={() => {
+                            setInspectionForm({
+                              action: b.status === 'Inspection Pending' ? 'complete' : 'schedule',
+                              scheduledDate: b.inspection?.scheduledDate || new Date().toISOString().slice(0, 10),
+                              scheduledTime: b.inspection?.scheduledTime || '11:00 AM',
+                              notes: b.inspection?.notes || '',
+                            });
+                            setInspectionBooking(b);
+                          }}
+                        >
+                          Manage Inspection
+                        </button>
+                      )}
+
+                      {['Return Requested', 'RETURN_REQUESTED', 'RETURN_PICKUP_SCHEDULED'].includes(b.status) && (
+                        <button
+                          type="button"
+                          className="adm-btn-primary"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={() => {
+                            setReturnPickupForm({
+                              action: b.status === 'RETURN_PICKUP_SCHEDULED' ? 'pickup' : 'accept',
+                              returnOtp: '',
+                              tagIntact: true,
+                              noStains: true,
+                              noTears: true,
+                              accessoriesComplete: true,
+                              pickupNote: '',
+                            });
+                            setReturnPickupBooking(b);
+                          }}
+                        >
+                          {b.status === 'RETURN_PICKUP_SCHEDULED' ? 'Complete Return Pickup' : 'Accept Return Pickup'}
+                        </button>
+                      )}
+
+                      {!isDelivery && ['INSPECTION_PENDING', 'RETURN_PICKED_UP', 'Return Inspection'].includes(b.status) && (
+                        <button
+                          type="button"
+                          className="adm-btn-primary"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={() => {
+                            setReturnInspForm({
+                              productReceived: true,
+                              correctProductVerified: true,
+                              sizeVariantVerified: true,
+                              goodCondition: true,
+                              fabricIntact: true,
+                              noStains: true,
+                              noTears: true,
+                              accessoriesComplete: true,
+                              partsComplete: true,
+                              noOtherDamage: true,
+                              outcome: 'GOOD',
+                              recommendedDeduction: 0,
+                              notes: '',
+                            });
+                            setReturnInspBooking(b);
+                          }}
+                        >
+                          10-Point Return Inspection
+                        </button>
+                      )}
+
+                      {b.status === 'RETURN_PICKED_UP' && (
+                        <button
+                          type="button"
+                          className="adm-btn-primary"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={async () => {
+                            try {
+                              await call(`/bookings/${b.id}/return-pickup`, 'POST', { action: 'vendor_ack' });
+                              notify(`Return handed over & acknowledged for ${b.id}. Inspection pending!`);
+                              loadData();
+                            } catch (err) {
+                              notify(err?.message || 'Could not acknowledge return');
+                            }
+                          }}
+                        >
+                          Acknowledge Vendor Return
+                        </button>
+                      )}
+
+                      {b.paymentSummary?.finalStatus !== 'Paid' &&
+                        ['Awaiting Final Payment', 'Ready for Pickup', 'Assigned for Delivery', 'Out for Delivery', 'Delivered'].includes(b.status) && (
+                          <button
+                            type="button"
+                            className="adm-mini-btn"
+                            style={{ width: '100%', justifyContent: 'center' }}
+                            onClick={() => setPortalCollectBooking(b)}
+                          >
+                            Collect Remaining + Deposit
+                          </button>
+                        )}
+
+                      {isAdmin && b.status === 'DISPUTED' && b.disputeId && (
+                        <button
+                          type="button"
+                          className="adm-btn-primary"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={async () => {
+                            const amtStr = window.prompt('Enter approved deduction amount (₹, 0 for full deposit refund):', '0');
+                            if (amtStr === null) return;
+                            const note = window.prompt('Resolution note:', 'Resolved after evidence review') || 'Resolved by Admin';
+                            try {
+                              await call(`/disputes/${b.disputeId}/resolve`, 'POST', {
+                                approvedDeduction: Number(amtStr || 0),
+                                resolutionNote: note,
+                              });
+                              notify(`Dispute ${b.disputeId} resolved!`);
+                              loadData();
+                            } catch (err) {
+                              notify(err?.message || 'Could not resolve dispute');
+                            }
+                          }}
+                        >
+                          Resolve Dispute
+                        </button>
+                      )}
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="adm-mini-btn"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={() => {
+                            const ps = b.paymentSummary || {};
+                            setRefundForm({
+                              refundAmount: b.status === 'Refund Pending' ? Number(ps.advanceAmount || 0) : 0,
+                              depositRefundAmount: Number(ps.securityDeposit || 0),
+                              reason: b.status === 'Refund Pending'
+                                ? 'Inspection rejected — manual refund approved'
+                                : 'Security deposit refunded after return',
+                            });
+                            setRefundBooking(b);
+                          }}
+                        >
+                          Refund / Release Deposit
+                        </button>
+                      )}
 
                       {data?.actions?.length > 0 && (
                         <select
@@ -2896,6 +3395,31 @@ export default function PortalPage({ portalMode = 'all' }) {
                             📞 Call
                           </a>
                         </div>
+                      )}
+
+                      {isAdmin && b.status === 'DISPUTED' && b.disputeId && (
+                        <button
+                          type="button"
+                          className="adm-btn-primary"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={async () => {
+                            const amtStr = window.prompt('Enter approved deduction amount (₹, 0 for full deposit refund):', '0');
+                            if (amtStr === null) return;
+                            const note = window.prompt('Resolution note:', 'Resolved after evidence review') || 'Resolved by Admin';
+                            try {
+                              await call(`/disputes/${b.disputeId}/resolve`, 'POST', {
+                                approvedDeduction: Number(amtStr || 0),
+                                resolutionNote: note,
+                              });
+                              notify(`Dispute ${b.disputeId} resolved!`);
+                              loadData();
+                            } catch (err) {
+                              notify(err?.message || 'Could not resolve dispute');
+                            }
+                          }}
+                        >
+                          Resolve Dispute
+                        </button>
                       )}
 
                       {isAdmin && (
@@ -3216,6 +3740,7 @@ export default function PortalPage({ portalMode = 'all' }) {
                       <th>Booking Ref</th>
                       <th>Customer</th>
                       <th>Reason &amp; Notes</th>
+                      <th>Inspection</th>
                       <th>Status Stage</th>
                       <th>Action</th>
                     </tr>
@@ -3245,6 +3770,77 @@ export default function PortalPage({ portalMode = 'all' }) {
                               "{r.notes}"
                             </div>
                           )}
+                        </td>
+                        <td>
+                          {(() => {
+                            const chk = returnChecks[r.id] || r.inspection || {
+                              tagIntact: true,
+                              noStains: true,
+                              embroideryOk: true,
+                            };
+                            return (
+                              <div className="adm-ret-inspect">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!chk.tagIntact}
+                                    onChange={(e) =>
+                                      setReturnChecks((m) => ({
+                                        ...m,
+                                        [r.id]: { ...chk, tagIntact: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  Tag OK
+                                </label>
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!chk.noStains}
+                                    onChange={(e) =>
+                                      setReturnChecks((m) => ({
+                                        ...m,
+                                        [r.id]: { ...chk, noStains: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  No Stains
+                                </label>
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!chk.embroideryOk}
+                                    onChange={(e) =>
+                                      setReturnChecks((m) => ({
+                                        ...m,
+                                        [r.id]: { ...chk, embroideryOk: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  Intact
+                                </label>
+                                <button
+                                  type="button"
+                                  className="adm-mini-btn ok"
+                                  onClick={async () => {
+                                    try {
+                                      await call(`/returns/${r.id}/status`, 'PATCH', {
+                                        status: r.status || 'quality_passed',
+                                        step: Math.max(3, r.step || 1),
+                                        inspection: chk,
+                                      });
+                                      notify(`Saved inspection for ${r.id}`);
+                                      loadData();
+                                    } catch {
+                                      notify('Could not save inspection');
+                                    }
+                                  }}
+                                >
+                                  Save Check
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td>
                           <span className={`badge-status badge-${r.status}`}>
@@ -3785,121 +4381,560 @@ export default function PortalPage({ portalMode = 'all' }) {
         />
       </main>
 
-      {invoiceBooking && (
-        <div
-          className="adm-modal-backdrop"
-          onClick={() => setInvoiceBooking(null)}
-        >
-          <div
-            className="adm-modal adm-invoice-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
+      {podBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setPodBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="adm-modal-head">
               <div>
-                <span className="adm-welcome-kicker-v3">✦ STYLEZORA TAX INVOICE &amp; PACKING SLIP</span>
-                <h2 style={{ margin: '2px 0 0' }}>Order {invoiceBooking.id}</h2>
+                <span className="adm-welcome-kicker-v3">✦ PROOF OF DELIVERY</span>
+                <h2 style={{ margin: '2px 0 0' }}>Deliver Order {podBooking.id}</h2>
               </div>
-              <button
-                type="button"
-                className="adm-modal-close"
-                onClick={() => setInvoiceBooking(null)}
-              >
-                <X size={18} />
-              </button>
+              <button type="button" className="adm-modal-close" onClick={() => setPodBooking(null)}>×</button>
             </div>
-            <div className="adm-invoice-body">
-              <div className="adm-invoice-meta-grid">
-                <div>
-                  <small>BILL TO / DELIVER TO</small>
-                  <strong>{invoiceBooking.customer?.name}</strong>
-                  <p>{invoiceBooking.customer?.address}</p>
-                  <p>
-                    {invoiceBooking.customer?.city}, {invoiceBooking.customer?.state} -{' '}
-                    {invoiceBooking.customer?.pin}
-                  </p>
-                  <p>Phone: {invoiceBooking.customer?.phone}</p>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <small>DISPATCH DETAILS</small>
-                  <p>
-                    Status: <strong>{nice(invoiceBooking.status)}</strong>
-                  </p>
-                  <p>
-                    Slot: <strong>{invoiceBooking.deliverySlot || 'Standard'}</strong>
-                  </p>
-                  <p>
-                    Payment: <strong>{invoiceBooking.paymentMethod || 'UPI'}</strong>
-                  </p>
-                  <p>
-                    Date:{' '}
-                    {invoiceBooking.createdAt
-                      ? new Date(invoiceBooking.createdAt).toLocaleDateString('en-IN')
-                      : 'Today'}
-                  </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await call(`/bookings/${podBooking.id}/status`, 'PATCH', {
+                    status: ['pending', 'confirmed', 'preparing', 'out_for_delivery'].includes(podBooking.status) ? 'delivered' : 'Delivered',
+                    deliveryOtp: podForm.otp.trim(),
+                    podNote: podForm.note.trim(),
+                    podPhoto: podForm.photo,
+                  });
+                  notify(`Order ${podBooking.id} marked Delivered!`);
+                  setPodBooking(null);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Could not confirm delivery');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 12 }}>
+                <label className="adm-desc-label">
+                  <span>Customer Delivery OTP {podBooking.deliveryOtp ? '(4-digit OTP)' : '(Optional)'}</span>
+                  <input
+                    maxLength={4}
+                    inputMode="numeric"
+                    required={Boolean(podBooking.deliveryOtp)}
+                    placeholder="Enter 4-digit OTP from customer"
+                    value={podForm.otp}
+                    onChange={(e) => setPodForm((p) => ({ ...p, otp: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+                <label className="adm-desc-label">
+                  <span>Handover / Delivery Note</span>
+                  <input
+                    placeholder="e.g. Handed to customer at reception"
+                    value={podForm.note}
+                    onChange={(e) => setPodForm((p) => ({ ...p, note: e.target.value }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <label className="adm-cat-upload-btn">
+                    <ImageIcon size={14} />
+                    <span>{podForm.photo ? 'Change POD Photo' : 'Upload POD Photo (Optional)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setPodForm((p) => ({ ...p, photo: String(reader.result || '') }));
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {podForm.photo && (
+                    <img src={podForm.photo} alt="POD" style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />
+                  )}
                 </div>
               </div>
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setPodBooking(null)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">
+                  <CheckCircle2 size={14} /> Confirm Delivered
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-              <table className="adm-table" style={{ marginTop: 14 }}>
-                <thead>
-                  <tr>
-                    <th>Outfit</th>
-                    <th>Size</th>
-                    <th>Window</th>
-                    <th>Start Date</th>
-                    <th>Qty</th>
-                    <th>Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(invoiceBooking.items || []).map((it, idx) => (
-                    <tr key={idx}>
-                      <td><strong>{it.name}</strong></td>
-                      <td>{it.size || 'M'}</td>
-                      <td>{it.rental || '3 days'}</td>
-                      <td>{it.startDate || '—'}</td>
-                      <td>{it.qty || 1}</td>
-                      <td><strong>{rs((it.price || 0) * (it.qty || 1))}</strong></td>
-                    </tr>
+      <BookingReceiptModal
+        booking={invoiceBooking}
+        onClose={() => setInvoiceBooking(null)}
+      />
+
+      {returnInspBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setReturnInspBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ 10-POINT RETURN INSPECTION</span>
+                <h2 style={{ margin: '2px 0 0' }}>Inspect Return — {returnInspBooking.id}</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setReturnInspBooking(null)}>×</button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await call(`/bookings/${returnInspBooking.id}/return-inspection`, 'POST', {
+                    checklist: {
+                      productReceived: returnInspForm.productReceived,
+                      correctProductVerified: returnInspForm.correctProductVerified,
+                      sizeVariantVerified: returnInspForm.sizeVariantVerified,
+                      goodCondition: returnInspForm.goodCondition,
+                      fabricIntact: returnInspForm.fabricIntact,
+                      noStains: returnInspForm.noStains,
+                      noTears: returnInspForm.noTears,
+                      accessoriesComplete: returnInspForm.accessoriesComplete,
+                      partsComplete: returnInspForm.partsComplete,
+                      noOtherDamage: returnInspForm.noOtherDamage,
+                    },
+                    outcome: returnInspForm.outcome,
+                    recommendedDeduction: Number(returnInspForm.recommendedDeduction || 0),
+                    notes: returnInspForm.notes,
+                  });
+                  notify(`10-point return inspection saved for ${returnInspBooking.id}`);
+                  setReturnInspBooking(null);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Could not submit return inspection');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 12 }}>
+                <div className="adm-ret-inspect" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  {[
+                    ['productReceived', 'Product received'],
+                    ['correctProductVerified', 'Correct product verified'],
+                    ['sizeVariantVerified', 'Size & variant verified'],
+                    ['goodCondition', 'Overall good condition'],
+                    ['fabricIntact', 'Fabric intact'],
+                    ['noStains', 'No stains'],
+                    ['noTears', 'No tears'],
+                    ['accessoriesComplete', 'Accessories complete'],
+                    ['partsComplete', 'Parts complete'],
+                    ['noOtherDamage', 'No other damage'],
+                  ].map(([k, lbl]) => (
+                    <label key={k}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(returnInspForm[k])}
+                        onChange={(e) => setReturnInspForm((p) => ({ ...p, [k]: e.target.checked }))}
+                      />{' '}
+                      {lbl}
+                    </label>
                   ))}
-                </tbody>
-              </table>
-
-              <div className="adm-invoice-totals">
-                <div>
-                  <span>Base Rental (Excl. GST)</span>
-                  <span>{rs(Math.round((invoiceBooking.total || 0) / 1.18))}</span>
                 </div>
-                <div>
-                  <span>GST (18% Included)</span>
-                  <span>{rs((invoiceBooking.total || 0) - Math.round((invoiceBooking.total || 0) / 1.18))}</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="adm-desc-label">
+                    <span>Inspection Outcome</span>
+                    <select
+                      value={returnInspForm.outcome}
+                      onChange={(e) => setReturnInspForm((p) => ({ ...p, outcome: e.target.value }))}
+                      style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                    >
+                      <option value="GOOD">GOOD (Pass &amp; Release Deposit)</option>
+                      <option value="DAMAGED">DAMAGED (Damage Claim)</option>
+                      <option value="MISSING_ACCESSORIES">MISSING_ACCESSORIES</option>
+                    </select>
+                  </label>
+                  <label className="adm-desc-label">
+                    <span>Recommended Deduction (₹)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={returnInspForm.recommendedDeduction}
+                      onChange={(e) => setReturnInspForm((p) => ({ ...p, recommendedDeduction: Number(e.target.value || 0) }))}
+                      style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                    />
+                  </label>
                 </div>
-                <div className="grand">
-                  <strong>Grand Total</strong>
-                  <strong>{rs(invoiceBooking.total || 0)}</strong>
-                </div>
+                <label className="adm-desc-label">
+                  <span>Inspection Notes</span>
+                  <input
+                    value={returnInspForm.notes}
+                    onChange={(e) => setReturnInspForm((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Notes on garment/accessories condition"
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
               </div>
-              {invoiceBooking.occasionNote && (
-                <p className="adm-invoice-note">
-                  <strong>Styling / Occasion Note:</strong> {invoiceBooking.occasionNote}
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setReturnInspBooking(null)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">Submit Return Inspection</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {returnPickupBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setReturnPickupBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ REVERSE RETURN PICKUP</span>
+                <h2 style={{ margin: '2px 0 0' }}>Return Task — {returnPickupBooking.id}</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setReturnPickupBooking(null)}>×</button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await call(`/bookings/${returnPickupBooking.id}/return-pickup`, 'POST', {
+                    action: returnPickupForm.action,
+                    returnOtp: returnPickupForm.returnOtp,
+                    checklist: {
+                      tagIntact: returnPickupForm.tagIntact,
+                      noStains: returnPickupForm.noStains,
+                      noTears: returnPickupForm.noTears,
+                      accessoriesComplete: returnPickupForm.accessoriesComplete,
+                    },
+                    pickupNote: returnPickupForm.pickupNote,
+                  });
+                  notify(`Return pickup updated for ${returnPickupBooking.id}`);
+                  setReturnPickupBooking(null);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Could not complete return pickup');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 12 }}>
+                <label className="adm-desc-label">
+                  <span>Return Action</span>
+                  <select
+                    value={returnPickupForm.action}
+                    onChange={(e) => setReturnPickupForm((p) => ({ ...p, action: e.target.value }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  >
+                    <option value="accept">Accept &amp; Schedule Return Pickup</option>
+                    <option value="pickup">Verify Return OTP &amp; Collect Product</option>
+                  </select>
+                </label>
+
+                {returnPickupForm.action === 'pickup' && (
+                  <>
+                    <label className="adm-desc-label">
+                      <span>Customer 4-Digit Return OTP *</span>
+                      <input
+                        required
+                        maxLength={4}
+                        inputMode="numeric"
+                        value={returnPickupForm.returnOtp}
+                        onChange={(e) => setReturnPickupForm((p) => ({ ...p, returnOtp: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                        placeholder="Ask customer for 4-digit Return OTP"
+                        style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                      />
+                    </label>
+                    <div className="adm-ret-inspect">
+                      <label><input type="checkbox" checked={returnPickupForm.tagIntact} onChange={(e) => setReturnPickupForm((p) => ({ ...p, tagIntact: e.target.checked }))} /> Security tag intact</label>
+                      <label><input type="checkbox" checked={returnPickupForm.noStains} onChange={(e) => setReturnPickupForm((p) => ({ ...p, noStains: e.target.checked }))} /> No stains</label>
+                      <label><input type="checkbox" checked={returnPickupForm.noTears} onChange={(e) => setReturnPickupForm((p) => ({ ...p, noTears: e.target.checked }))} /> No tears</label>
+                      <label><input type="checkbox" checked={returnPickupForm.accessoriesComplete} onChange={(e) => setReturnPickupForm((p) => ({ ...p, accessoriesComplete: e.target.checked }))} /> Accessories complete</label>
+                    </div>
+                    <label className="adm-desc-label">
+                      <span>Pickup Condition Note</span>
+                      <input
+                        value={returnPickupForm.pickupNote}
+                        onChange={(e) => setReturnPickupForm((p) => ({ ...p, pickupNote: e.target.value }))}
+                        placeholder="e.g. Packed in garment bag, good condition"
+                        style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setReturnPickupBooking(null)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">
+                  {returnPickupForm.action === 'accept' ? 'Accept Return Task' : 'Verify OTP & Pick Up'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {portalCollectBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setPortalCollectBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ DELIVERY / PARTNER COLLECTION</span>
+                <h2 style={{ margin: '2px 0 0' }}>Collect COD / Balance — {portalCollectBooking.id}</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setPortalCollectBooking(null)}>×</button>
+            </div>
+            <div className="adm-invoice-body" style={{ display: 'grid', gap: 10 }}>
+              <div className="sz-pay-breakdown">
+                <p><span>Remaining Rental</span><b>₹{Number(portalCollectBooking.paymentSummary?.remainingAmount || 0).toLocaleString('en-IN')}</b></p>
+                <p><span>Security Deposit</span><b>₹{Number(portalCollectBooking.paymentSummary?.securityDeposit || 0).toLocaleString('en-IN')}</b></p>
+                <p>
+                  <span>Total To Collect</span>
+                  <strong className="sz-pay-highlight">
+                    ₹{(Number(portalCollectBooking.paymentSummary?.remainingAmount || 0) + Number(portalCollectBooking.paymentSummary?.securityDeposit || 0)).toLocaleString('en-IN')}
+                  </strong>
                 </p>
-              )}
+              </div>
+              <p className="sz-pay-note">Verify cash or UPI collection from the customer before confirming COD payment as PAID.</p>
             </div>
             <div className="adm-outfit-footer-v2">
-              <button
-                type="button"
-                className="adm-btn-refresh"
-                onClick={() => setInvoiceBooking(null)}
-              >
-                Close
-              </button>
+              <button type="button" className="adm-btn-refresh" onClick={() => setPortalCollectBooking(null)}>Cancel</button>
               <button
                 type="button"
                 className="adm-btn-primary"
-                onClick={() => window.print()}
+                disabled={portalCollecting}
+                onClick={async () => {
+                  setPortalCollecting(true);
+                  try {
+                    await call(`/bookings/${portalCollectBooking.id}/collect-final`, 'POST', {
+                      method: 'Cash / UPI Collected at Delivery',
+                    });
+                    notify(`Verified & collected payment for ${portalCollectBooking.id}`);
+                    setPortalCollectBooking(null);
+                    loadData();
+                  } catch (err) {
+                    notify(err?.message || 'Could not collect final payment');
+                  } finally {
+                    setPortalCollecting(false);
+                  }
+                }}
               >
-                <Download size={14} /> Print / Save PDF
+                {portalCollecting ? 'Recording...' : 'Verify & Mark COD Paid'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PRODUCT VISIT & INSPECTION MANAGER */}
+      {inspectionBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setInspectionBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ PRODUCT VISIT &amp; INSPECTION</span>
+                <h2 style={{ margin: '2px 0 0' }}>Booking {inspectionBooking.id}</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setInspectionBooking(null)}>×</button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await call(`/bookings/${inspectionBooking.id}/inspection`, 'POST', inspectionForm);
+                  notify(
+                    inspectionForm.action === 'complete'
+                      ? `Inspection completed! Awaiting customer acceptance for ${inspectionBooking.id}.`
+                      : `Inspection scheduled for ${inspectionBooking.id}.`
+                  );
+                  setInspectionBooking(null);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Unable to update inspection');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 12 }}>
+                <label className="adm-desc-label">
+                  <span>Inspection Action</span>
+                  <select
+                    value={inspectionForm.action}
+                    onChange={(e) => setInspectionForm((p) => ({ ...p, action: e.target.value }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  >
+                    <option value="schedule">Schedule Visit / Inspection (Inspection Pending)</option>
+                    <option value="complete">Complete Inspection (Awaiting Customer Confirmation)</option>
+                  </select>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="adm-desc-label">
+                    <span>Inspection Date</span>
+                    <input
+                      type="date"
+                      value={inspectionForm.scheduledDate}
+                      onChange={(e) => setInspectionForm((p) => ({ ...p, scheduledDate: e.target.value }))}
+                      style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                    />
+                  </label>
+                  <label className="adm-desc-label">
+                    <span>Inspection Time</span>
+                    <input
+                      value={inspectionForm.scheduledTime}
+                      onChange={(e) => setInspectionForm((p) => ({ ...p, scheduledTime: e.target.value }))}
+                      placeholder="11:00 AM"
+                      style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                    />
+                  </label>
+                </div>
+                <label className="adm-desc-label">
+                  <span>Inspection Notes</span>
+                  <input
+                    value={inspectionForm.notes}
+                    onChange={(e) => setInspectionForm((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Fabric, zip, embroidery & fit verified"
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+              </div>
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setInspectionBooking(null)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">Save Inspection</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADMIN MANUAL REFUND & SECURITY DEPOSIT RELEASE */}
+      {refundBooking && (
+        <div className="adm-modal-backdrop" onClick={() => setRefundBooking(null)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ ADMIN REFUND DESK</span>
+                <h2 style={{ margin: '2px 0 0' }}>Refund / Deposit — {refundBooking.id}</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setRefundBooking(null)}>×</button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const totalAmt = Number(refundForm.refundAmount || 0) + Number(refundForm.depositRefundAmount || 0);
+                  await call('/payments/refund', 'POST', {
+                    bookingId: refundBooking.id,
+                    amount: totalAmt,
+                    type: Number(refundForm.depositRefundAmount || 0) > 0 && Number(refundForm.refundAmount || 0) === 0 ? 'SECURITY_DEPOSIT' : 'PARTIAL',
+                    reason: refundForm.reason,
+                  });
+                  notify(`Refund of ₹${totalAmt} processed for ${refundBooking.id}`);
+                  setRefundBooking(null);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Unable to process refund');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 12 }}>
+                <label className="adm-desc-label">
+                  <span>Rental / Advance Refund Amount (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={refundForm.refundAmount}
+                    onChange={(e) => setRefundForm((p) => ({ ...p, refundAmount: Number(e.target.value || 0) }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+                <label className="adm-desc-label">
+                  <span>Security Deposit Refund Amount (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={refundForm.depositRefundAmount}
+                    onChange={(e) => setRefundForm((p) => ({ ...p, depositRefundAmount: Number(e.target.value || 0) }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+                <label className="adm-desc-label">
+                  <span>Refund Reason / Note</span>
+                  <input
+                    value={refundForm.reason}
+                    onChange={(e) => setRefundForm((p) => ({ ...p, reason: e.target.value }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  />
+                </label>
+              </div>
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setRefundBooking(null)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">Confirm Refund</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PARTNER-ASSISTED BOOKING */}
+      {partnerModalOpen && (
+        <div className="adm-modal-backdrop" onClick={() => setPartnerModalOpen(false)}>
+          <div className="adm-modal adm-invoice-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <div>
+                <span className="adm-welcome-kicker-v3">✦ PARTNER-ASSISTED BOOKING</span>
+                <h2 style={{ margin: '2px 0 0' }}>Create Booking for Customer</h2>
+              </div>
+              <button type="button" className="adm-modal-close" onClick={() => setPartnerModalOpen(false)}>×</button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const created = await call('/bookings', 'POST', {
+                    items: [{ id: partnerForm.productId, size: partnerForm.size, rental: partnerForm.rental, startDate: partnerForm.startDate, qty: 1 }],
+                    customer: {
+                      name: partnerForm.customerName,
+                      email: partnerForm.customerEmail,
+                      phone: partnerForm.customerPhone,
+                      city: partnerForm.customerCity,
+                      pin: partnerForm.customerPin,
+                      address: partnerForm.customerAddress,
+                      state: 'Maharashtra',
+                    },
+                    bookingSource: 'partner_assisted',
+                    assistedBy: session?.user?.name || session?.user?.email || 'StyleZora Partner',
+                  });
+                  notify(`Partner-Assisted Booking ${created.id} created (Pending 20% Advance)!`);
+                  setPartnerModalOpen(false);
+                  loadData();
+                } catch (err) {
+                  notify(err?.message || 'Unable to create booking');
+                }
+              }}
+            >
+              <div className="adm-invoice-body" style={{ display: 'grid', gap: 10 }}>
+                <label className="adm-desc-label">
+                  <span>Select Outfit</span>
+                  <select
+                    value={partnerForm.productId}
+                    onChange={(e) => setPartnerForm((p) => ({ ...p, productId: e.target.value }))}
+                    style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e4dccd' }}
+                  >
+                    {allProducts.map((pr) => (
+                      <option key={pr.id} value={pr.id}>{pr.name} — ₹{pr.price}</option>
+                    ))}
+                  </select>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                  <input placeholder="Size (M)" value={partnerForm.size} onChange={(e) => setPartnerForm((p) => ({ ...p, size: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                  <input placeholder="3 days" value={partnerForm.rental} onChange={(e) => setPartnerForm((p) => ({ ...p, rental: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                  <input type="date" value={partnerForm.startDate} onChange={(e) => setPartnerForm((p) => ({ ...p, startDate: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input required placeholder="Customer Name" value={partnerForm.customerName} onChange={(e) => setPartnerForm((p) => ({ ...p, customerName: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                  <input required type="email" placeholder="Customer Email" value={partnerForm.customerEmail} onChange={(e) => setPartnerForm((p) => ({ ...p, customerEmail: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                  <input required placeholder="10-digit Phone" value={partnerForm.customerPhone} onChange={(e) => setPartnerForm((p) => ({ ...p, customerPhone: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                  <input required placeholder="City" value={partnerForm.customerCity} onChange={(e) => setPartnerForm((p) => ({ ...p, customerCity: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                  <input required placeholder="6-digit PIN" value={partnerForm.customerPin} onChange={(e) => setPartnerForm((p) => ({ ...p, customerPin: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+                </div>
+                <input required placeholder="Full Delivery Address" value={partnerForm.customerAddress} onChange={(e) => setPartnerForm((p) => ({ ...p, customerAddress: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #e4dccd' }} />
+              </div>
+              <div className="adm-outfit-footer-v2">
+                <button type="button" className="adm-btn-refresh" onClick={() => setPartnerModalOpen(false)}>Cancel</button>
+                <button type="submit" className="adm-btn-primary">Create Partner Booking</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

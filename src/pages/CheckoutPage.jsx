@@ -19,23 +19,39 @@ import {
   Truck,
 } from 'lucide-react';
 import PageTitle from '../components/PageTitle';
+import UpiQrPaymentModal from '../components/UpiQrPaymentModal';
 import { apiRequest } from '../api/client';
 import { detectLiveLocation, lookupPincode } from '../utils/location';
 
 const PAYMENT_OPTIONS = [
   {
-    name: 'UPI / QR / Net Banking',
-    desc: 'Pay using Google Pay, PhonePe, Paytm or UPI ID',
+    code: 'upi_qr',
+    name: 'UPI QR (Dynamic Fixed Amount)',
+    desc: 'Scan single-use QR with GPay, PhonePe, Paytm or Navi',
     icon: Smartphone,
   },
   {
+    code: 'upi_intent',
+    name: 'UPI App / Intent',
+    desc: 'Direct UPI app checkout via Razorpay (No QR)',
+    icon: Smartphone,
+  },
+  {
+    code: 'card',
     name: 'Credit / Debit Card',
-    desc: 'Visa, Mastercard and RuPay',
+    desc: 'Visa, Mastercard and RuPay via Razorpay',
     icon: CreditCard,
   },
   {
+    code: 'netbanking',
+    name: 'Net Banking',
+    desc: 'All major Indian banks via Razorpay',
+    icon: CreditCard,
+  },
+  {
+    code: 'cod',
     name: 'Cash on Delivery',
-    desc: 'Pay via cash or UPI at your doorstep',
+    desc: 'Confirm booking now; pay cash/UPI at delivery',
     icon: Banknote,
   },
 ];
@@ -123,8 +139,20 @@ export default function CheckoutPage({
   };
   const discount = calcDiscount();
   const expressFee = Number(storefrontConfig?.settings?.expressFee || 0);
+  const securityDeposit = cart.reduce(
+    (s, p) => s + Math.max(0, Number(p.deposit || 0)) * (p.qty || 1),
+    0
+  );
+  const advanceAmount = Math.round(subtotal * 0.2);
+  const remainingAmount = Math.max(0, subtotal - advanceAmount);
   const total = Math.max(0, subtotal - discount + expressFee);
   const totalSavings = Math.max(0, mrpTotal - total);
+  const [paymentModal, setPaymentModal] = useState(null);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [checkingQr, setCheckingQr] = useState(false);
+  const selectedPayOption = PAYMENT_OPTIONS.find((p) => p.name === paymentMethod) || PAYMENT_OPTIONS[0];
+  const selectedPayCode = selectedPayOption.code;
 
   const handleDetectLocation = async () => {
     setLocating(true);
@@ -184,56 +212,206 @@ export default function CheckoutPage({
     applyPromoCode(promoInput);
   };
 
-  const placeBooking = () => {
-    apiRequest('/bookings', {
-      method: 'POST',
-      body: {
-        items: cart,
-        customer: checkoutData,
-        paymentMethod,
-        deliverySlot,
-        occasionNote,
-        total,
-        promo: appliedPromo || undefined,
-      },
-    })
-      .then((j) => {
-        setBookings((v) => [
-          {
-            ...j,
-            status: 'Booking received',
-            items: cart,
-            total,
-            deliverySlot,
-          },
-          ...v,
-        ]);
+  const finishConfirmedBooking = (confirmedBooking) => {
+    const added = Array.isArray(confirmedBooking?.bookings) && confirmedBooking.bookings.length
+      ? confirmedBooking.bookings
+      : [confirmedBooking];
+    const addedIds = new Set(added.map((x) => x.id));
+    setBookings((v) => [...added, ...v.filter((x) => !addedIds.has(x.id))]);
+    setCart([]);
+    setStep(1);
+    setPaymentModal(null);
+    notify(`20% Advance Paid! Booking ${confirmedBooking.id} confirmed.`);
+    go('Booking Confirmation');
+  };
+
+  const verifyPaymentOnServer = async ({ bookingId, orderId, paymentId, signature, intentSig }) => {
+    setPaying(true);
+    setPayError('');
+    try {
+      const res = await apiRequest('/payments/verify', {
+        method: 'POST',
+        body: {
+          bookingId,
+          orderId,
+          stage: 'advance',
+          paymentId,
+          signature,
+          intentSig,
+          method: paymentMethod,
+        },
+      });
+      finishConfirmedBooking(
+        Array.isArray(res.bookings) && res.bookings.length > 1
+          ? { ...res.booking, bookings: res.bookings, orderGroupId: res.orderGroupId }
+          : res.booking
+      );
+    } catch (err) {
+      setPayError(err.message || 'Payment verification failed');
+      notify(err.message || 'Payment verification failed');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handlePaymentFailure = async (reason) => {
+    if (!paymentModal?.booking?.id) {
+      setPaymentModal(null);
+      return;
+    }
+    setPaying(true);
+    try {
+      await apiRequest('/payments/mark-failed', {
+        method: 'POST',
+        body: {
+          bookingId: paymentModal.booking.id,
+          orderId: paymentModal.order?.orderId,
+          stage: 'advance',
+          reason,
+        },
+      });
+    } catch {
+      // ignore
+    } finally {
+      setPaying(false);
+      setPayError(reason);
+      notify(`Payment ${reason}. Booking saved in Pending Payment.`);
+    }
+  };
+
+  const checkQrPaymentStatus = async () => {
+    if (!paymentModal?.order?.orderId) return;
+    setCheckingQr(true);
+    setPayError('');
+    try {
+      const st = await apiRequest(`/payments/qr-status/${encodeURIComponent(paymentModal.order.orderId)}`);
+      if (st.status === 'Paid' && st.booking) {
+        finishConfirmedBooking(st.booking);
+      } else if (st.status === 'Expired') {
+        setPayError('QR code expired. Click "Regenerate New QR" to retry.');
+      } else {
+        setPayError('Payment still pending verification. Complete UPI payment and check again.');
+      }
+    } catch (err) {
+      setPayError(err.message || 'Unable to check payment status');
+    } finally {
+      setCheckingQr(false);
+    }
+  };
+
+  const regenerateQrOrder = async () => {
+    if (!paymentModal?.booking?.id) return;
+    setPaying(true);
+    setPayError('');
+    try {
+      const order = await apiRequest('/payments/create-order', {
+        method: 'POST',
+        body: { bookingId: paymentModal.booking.id, stage: 'advance', paymentMethod: 'upi_qr' },
+      });
+      setPaymentModal({ booking: paymentModal.booking, order });
+    } catch (err) {
+      setPayError(err.message || 'Could not regenerate QR');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const placeBooking = async () => {
+    setPaying(true);
+    setPayError('');
+    try {
+      const booking = await apiRequest('/bookings', {
+        method: 'POST',
+        body: {
+          items: cart,
+          customer: checkoutData,
+          paymentMethod,
+          deliverySlot,
+          occasionNote,
+          total,
+          promo: appliedPromo || undefined,
+          bookingSource: 'self_service',
+        },
+      });
+
+      if (selectedPayCode === 'cod') {
+        const codConfirmed = await apiRequest(`/bookings/${booking.id}/confirm-cod`, {
+          method: 'POST',
+        });
+        const added = Array.isArray(codConfirmed?.bookings) && codConfirmed.bookings.length
+          ? codConfirmed.bookings
+          : [codConfirmed];
+        setBookings((v) => [...added, ...v.filter((x) => !added.some((a) => a.id === x.id))]);
         setCart([]);
         setStep(1);
+        notify(`COD Booking ${codConfirmed.id} confirmed! Payment due at delivery.`);
         go('Booking Confirmation');
-      })
-      .catch((e) => {
-        if (e.message === 'Failed to fetch') {
-          const demoBooking = {
-            id: 'SZ-' + Math.floor(100000 + Math.random() * 900000),
-            createdAt: new Date().toISOString(),
-            customer: { ...checkoutData },
-            paymentMethod,
-            deliverySlot,
-            occasionNote,
-            status: 'Booking received',
-            items: cart,
-            total,
-          };
-          setBookings((v) => [demoBooking, ...v]);
-          setCart([]);
-          setStep(1);
-          notify('Booking confirmed!');
-          go('Booking Confirmation');
-          return;
-        }
-        notify(e.message);
+        return;
+      }
+
+      const order = await apiRequest('/payments/create-order', {
+        method: 'POST',
+        body: { bookingId: booking.id, stage: 'advance', paymentMethod: selectedPayCode },
       });
+
+      if (selectedPayCode === 'upi_qr') {
+        setPaymentModal({ booking, order });
+        return;
+      }
+
+      if (order.gateway === 'razorpay' && typeof window !== 'undefined' && window.Razorpay) {
+        const rzpMethodCfg =
+          selectedPayCode === 'card'
+            ? { card: true, upi: false, netbanking: false, wallet: false }
+            : selectedPayCode === 'netbanking'
+            ? { netbanking: true, card: false, upi: false, wallet: false }
+            : { upi: true, card: false, netbanking: false, wallet: false };
+
+        const rzp = new window.Razorpay({
+          key: order.razorpayKeyId,
+          amount: order.expectedPaise || Math.round(order.amount * 100),
+          currency: 'INR',
+          name: 'STYLEZORA',
+          description: `20% Advance for Booking ${booking.id}`,
+          order_id: order.orderId,
+          config: {
+            display: {
+              blocks: { preferred: { name: paymentMethod, instruments: [{ method: selectedPayCode === 'upi_intent' ? 'upi' : selectedPayCode }] } },
+              sequence: ['block.preferred'],
+              preferences: { show_default_blocks: false },
+            },
+          },
+          method: rzpMethodCfg,
+          prefill: {
+            name: checkoutData.name,
+            email: checkoutData.email,
+            contact: checkoutData.phone,
+          },
+          handler: (response) => {
+            verifyPaymentOnServer({
+              bookingId: booking.id,
+              orderId: order.orderId,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            });
+          },
+          modal: {
+            ondismiss: () => {
+              notify('Payment cancelled. Booking remains PENDING_PAYMENT.');
+            },
+          },
+        });
+        rzp.open();
+        setPaying(false);
+        return;
+      }
+
+      notify('Razorpay Checkout SDK unavailable. Booking remains PENDING_PAYMENT.');
+    } catch (e) {
+      notify(e.message || 'Unable to start booking');
+    } finally {
+      setPaying(false);
+    }
   };
 
   if (!cart.length) {
@@ -654,8 +832,9 @@ export default function CheckoutPage({
                   <button
                     className="btn-dark checkout-next-btn-v2"
                     onClick={placeBooking}
+                    disabled={paying}
                   >
-                    Confirm &amp; Place Booking <Check size={16} />
+                    {paying ? 'Creating Payment Order...' : `Pay 20% Advance (₹${advanceAmount.toLocaleString('en-IN')})`} <Check size={16} />
                   </button>
                   <button className="back-link" onClick={() => setStep(2)}>
                     Change payment
@@ -736,14 +915,22 @@ export default function CheckoutPage({
               <b className="free-label">{expressFee > 0 ? `₹${expressFee}` : 'FREE'}</b>
             </p>
             <p>
-              <span>Security Deposit</span>
-              <b className="free-label">₹0</b>
+              <span>Security Deposit (Refundable)</span>
+              <b className="free-label">₹{securityDeposit.toLocaleString('en-IN')}</b>
+            </p>
+            <p>
+              <span>20% Advance Due Now</span>
+              <b>₹{advanceAmount.toLocaleString('en-IN')}</b>
+            </p>
+            <p>
+              <span>Remaining 80% (After Inspection)</span>
+              <b>₹{remainingAmount.toLocaleString('en-IN')}</b>
             </p>
           </div>
 
           <div className="bag-summary-total-v2">
-            <span>Total Payable</span>
-            <b>₹{total.toLocaleString('en-IN')}</b>
+            <span>Pay Now (20% Advance)</span>
+            <b>₹{advanceAmount.toLocaleString('en-IN')}</b>
           </div>
 
           {totalSavings > 0 && (
@@ -766,6 +953,44 @@ export default function CheckoutPage({
           </div>
         </aside>
       </div>
+
+      <UpiQrPaymentModal
+        open={Boolean(paymentModal)}
+        title="Scan Dynamic UPI QR (20% Advance)"
+        amount={Number(paymentModal?.order?.amount || advanceAmount)}
+        bookingId={paymentModal?.booking?.id || ''}
+        orderId={paymentModal?.order?.orderId || ''}
+        qrImageUrl={paymentModal?.order?.qrImageUrl || ''}
+        qrLimitation={paymentModal?.order?.qrLimitation || ''}
+        expiresAt={paymentModal?.order?.expiresAt || ''}
+        checking={checkingQr}
+        error={payError}
+        breakdownRows={[
+          {
+            label: 'Rental Subtotal',
+            value: `₹${(paymentModal?.order?.pricing?.rentalSubtotal || subtotal).toLocaleString('en-IN')}`,
+          },
+          {
+            label: '20% Advance Due Now',
+            value: `₹${Number(paymentModal?.order?.amount || advanceAmount).toLocaleString('en-IN')}`,
+            highlight: true,
+          },
+          {
+            label: 'Remaining 80% (After Inspection)',
+            value: `₹${Number(paymentModal?.order?.pricing?.remainingAmount || remainingAmount).toLocaleString('en-IN')}`,
+          },
+          {
+            label: 'Refundable Security Deposit',
+            value: `₹${Number(paymentModal?.order?.pricing?.securityDeposit || securityDeposit).toLocaleString('en-IN')}`,
+          },
+        ]}
+        onCheckStatus={checkQrPaymentStatus}
+        onRetry={regenerateQrOrder}
+        onCancel={() => {
+          setPaymentModal(null);
+          notify('Payment pending. Booking saved as PENDING_PAYMENT.');
+        }}
+      />
     </div>
   );
 }

@@ -15,7 +15,12 @@ export async function apiRequest(path, { method = 'GET', body, token, onUnauthor
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
-    data = { message: text || `Request failed (${res.status})` };
+    const isHtml = /^\s*<!doctype|^\s*<html/i.test(text);
+    data = {
+      message: isHtml
+        ? `Endpoint ${path} returned HTTP ${res.status}. Restart backend server to load latest APIs.`
+        : text || `Request failed (${res.status})`,
+    };
   }
 
   if (res.status === 401 && onUnauthorized) onUnauthorized();

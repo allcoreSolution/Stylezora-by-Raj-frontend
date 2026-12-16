@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import {
   ArrowRight,
   Bell,
+  Camera,
   ChevronRight,
   CreditCard,
   Heart,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import { products } from '../data/products';
 import EmptyState from '../components/EmptyState';
+import UpiQrPaymentModal from '../components/UpiQrPaymentModal';
+import BookingReceiptModal from '../components/BookingReceiptModal';
 import { apiRequest } from '../api/client';
 
 const ACCOUNT_NAV = [
@@ -63,6 +66,7 @@ export default function AccountPage({
   renderCard,
   saved,
   bookings,
+  setBookings,
   returnRequests,
   setReturnRequests,
   returnBooking,
@@ -99,6 +103,17 @@ export default function AccountPage({
     () => localStorage.getItem('sz-pref-occasion') || 'Wedding'
   );
   const contentRef = useRef(null);
+
+  const [accountPayModal, setAccountPayModal] = useState(null);
+  const [accountPaying, setAccountPaying] = useState(false);
+  const [accountPayErr, setAccountPayErr] = useState('');
+  const [bookingTab, setBookingTab] = useState('All Bookings');
+  const [detailBooking, setDetailBooking] = useState(null);
+  const [invoiceBooking, setInvoiceBooking] = useState(null);
+  const [extendBooking, setExtendBooking] = useState(null);
+  const [extendDate, setExtendDate] = useState('');
+  const [extendQuote, setExtendQuote] = useState(null);
+  const [extendError, setExtendError] = useState('');
 
   useEffect(() => {
     if (!contentRef.current) return;
@@ -1001,7 +1016,37 @@ export default function AccountPage({
         <div className="profile-page sz-acc-v2">
           <div className="sz-acc-hero-v2">
             <div className="sz-acc-hero-left">
-              <div className="profile-avatar sz-acc-avatar-v2">{initial}</div>
+              <div className="profile-avatar sz-acc-avatar-v2 sz-acc-avatar-wrap">
+                {profile.avatar ? (
+                  <img src={profile.avatar} alt={displayName} />
+                ) : (
+                  initial
+                )}
+                <label className="sz-acc-cam-btn" title="Upload profile photo">
+                  <Camera size={12} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 1.5 * 1024 * 1024) {
+                        notify('Please choose an image under 1.5 MB');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const avatar = String(reader.result || '');
+                        setProfile((prev) => ({ ...prev, avatar }));
+                        setProfileDraft((prev) => ({ ...prev, avatar }));
+                        notify('Profile photo updated!');
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+              </div>
               <div>
                 <span className="sz-acc-prive-pill">
                   <Sparkles size={11} /> STYLEZORA PRIVÉ MEMBER
@@ -1255,6 +1300,175 @@ export default function AccountPage({
       page === 'Track Your Order'
     ) {
       const totalBookedValue = bookings.reduce((s, x) => s + Number(x.total || 0), 0);
+
+      const updateBookingInList = (updated) => {
+        if (!updated?.id || !setBookings) return;
+        setBookings((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      };
+
+      const handlePayStage = async (booking, stage) => {
+        try {
+          const order = await apiRequest('/payments/create-order', {
+            method: 'POST',
+            body: { bookingId: booking.id, stage },
+          });
+          if (order.gateway === 'razorpay' && typeof window !== 'undefined' && window.Razorpay) {
+            const rzp = new window.Razorpay({
+              key: order.razorpayKeyId,
+              amount: Math.round(order.amount * 100),
+              currency: 'INR',
+              name: 'STYLEZORA',
+              description: `${stage === 'advance' ? '20% Advance' : 'Remaining 80% + Deposit'} — ${booking.id}`,
+              order_id: order.orderId,
+              handler: async (resp) => {
+                const res = await apiRequest('/payments/verify', {
+                  method: 'POST',
+                  body: {
+                    bookingId: booking.id,
+                    orderId: order.orderId,
+                    stage,
+                    paymentId: resp.razorpay_payment_id,
+                    signature: resp.razorpay_signature,
+                  },
+                });
+                updateBookingInList(res.booking);
+                notify(`Payment verified! Booking ${booking.id} is now ${res.booking.status}.`);
+              },
+            });
+            rzp.open();
+            return;
+          }
+          setAccountPayErr('');
+          setAccountPayModal({ booking, stage, order });
+        } catch (err) {
+          notify(err.message || 'Payment failed');
+        }
+      };
+
+      const verifyAccountQrPayment = async (utr) => {
+        if (!accountPayModal) return;
+        setAccountPaying(true);
+        setAccountPayErr('');
+        try {
+          const { booking, stage, order } = accountPayModal;
+          const res = await apiRequest('/payments/verify', {
+            method: 'POST',
+            body: {
+              bookingId: booking.id,
+              orderId: order.orderId,
+              stage,
+              paymentId: utr || 'UPI-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+              intentSig: order.intentSig,
+              method: 'UPI QR (Navi / GPay / PhonePe / Paytm)',
+            },
+          });
+          updateBookingInList(res.booking);
+          setAccountPayModal(null);
+          notify(`Payment verified (₹${order.amount})! Booking ${booking.id} is now ${res.booking.status}.`);
+        } catch (err) {
+          setAccountPayErr(err.message || 'Payment verification failed');
+        } finally {
+          setAccountPaying(false);
+        }
+      };
+
+      const handleCustomerDecision = async (booking, decision) => {
+        let note = '';
+        if (decision === 'reject') {
+          note = window.prompt('Please share the reason for rejecting after inspection:', 'Size/quality issue during inspection') || '';
+          if (!note.trim()) return;
+        }
+        try {
+          const updated = await apiRequest(`/bookings/${booking.id}/customer-decision`, {
+            method: 'POST',
+            body: { decision, note },
+          });
+          updateBookingInList(updated);
+          notify(
+            decision === 'accept'
+              ? 'Product accepted! Please complete remaining payment.'
+              : 'Inspection rejected. Refund request submitted for Admin review.'
+          );
+        } catch (err) {
+          notify(err.message || 'Unable to submit decision');
+        }
+      };
+
+      const handleChooseCodFinal = async (booking) => {
+        try {
+          const updated = await apiRequest(`/bookings/${booking.id}/cod-final`, {
+            method: 'POST',
+          });
+          updateBookingInList(updated);
+          notify('Cash / UPI at Delivery selected. Order is Ready for Pickup!');
+        } catch (err) {
+          notify(err.message || 'Unable to update payment option');
+        }
+      };
+
+      const handleCancelBooking = async (booking) => {
+        const reason = window.prompt('Enter cancellation reason:', 'Change of event plans');
+        if (!reason || !reason.trim()) return;
+        try {
+          const updated = await apiRequest(`/bookings/${booking.id}/cancel`, {
+            method: 'POST',
+            body: { reason: reason.trim() },
+          });
+          updateBookingInList(updated);
+          notify(`Booking ${booking.id} cancelled.`);
+        } catch (err) {
+          notify(err.message || 'Unable to cancel booking');
+        }
+      };
+
+      const BOOKING_TABS = [
+        'All Bookings',
+        'Upcoming',
+        'Active Rentals',
+        'Return Pending',
+        'Completed',
+        'Cancelled',
+      ];
+      const classifyBookingTab = (b) => {
+        const st = String(b.status || '');
+        if (['Delivered', 'DELIVERED', 'delivered', 'Rental Active', 'RENTAL_ACTIVE'].includes(st)) {
+          return 'Active Rentals';
+        }
+        if (
+          [
+            'Return Requested',
+            'RETURN_REQUESTED',
+            'RETURN_PICKUP_SCHEDULED',
+            'RETURN_PICKED_UP',
+            'Return Inspection',
+            'INSPECTION_PENDING',
+            'DISPUTED',
+          ].includes(st)
+        ) {
+          return 'Return Pending';
+        }
+        if (['Completed', 'COMPLETED'].includes(st)) return 'Completed';
+        if (['Cancelled', 'CANCELLED', 'cancelled', 'REJECTED', 'Refund Pending', 'Refunded'].includes(st)) {
+          return 'Cancelled';
+        }
+        return 'Upcoming';
+      };
+      const filteredCustomerBookings =
+        bookingTab === 'All Bookings'
+          ? bookings
+          : bookings.filter((b) => classifyBookingTab(b) === bookingTab);
+
+      const MILESTONES = [
+        'Booking Confirmed',
+        'Inspection Pending',
+        'Awaiting Customer Confirmation',
+        'Awaiting Final Payment',
+        'Ready for Pickup',
+        'Out for Delivery',
+        'Delivered',
+        'Completed',
+      ];
+
       return (
         <div className="acc-v2-bookings-wrap">
           <div className="returns-intro">
@@ -1262,8 +1476,8 @@ export default function AccountPage({
               <span className="returns-kicker">YOUR CELEBRATION WARDROBE</span>
               <h2>My Rental Bookings</h2>
               <p>
-                Track upcoming deliveries, view itemized rental details, or
-                schedule post-event returns in one place.
+                Track live inspection, complete 20% advance or remaining 80% + deposit,
+                and schedule post-event returns in one place.
               </p>
             </div>
             <div className="returns-stat">
@@ -1272,19 +1486,60 @@ export default function AccountPage({
             </div>
           </div>
 
-          {bookings.length ? (
+          <div className="sz-booking-tabs-row">
+            {BOOKING_TABS.map((tName) => {
+              const count =
+                tName === 'All Bookings'
+                  ? bookings.length
+                  : bookings.filter((b) => classifyBookingTab(b) === tName).length;
+              return (
+                <button
+                  key={tName}
+                  type="button"
+                  className={`sz-booking-tab-pill ${bookingTab === tName ? 'active' : ''}`}
+                  onClick={() => setBookingTab(tName)}
+                >
+                  {tName} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredCustomerBookings.length ? (
             <div className="acc-v2-booking-list">
-              {bookings.map((b) => (
+              {filteredCustomerBookings.map((b) => {
+                const ps = b.paymentSummary || {};
+                const pr = b.pricing || {};
+                const advAmt = ps.advanceAmount ?? pr.advanceAmount ?? Math.round((b.total || 0) * 0.2);
+                const remAmt = ps.remainingAmount ?? pr.remainingAmount ?? Math.max(0, (b.total || 0) - advAmt);
+                const depAmt = ps.securityDeposit ?? pr.securityDeposit ?? 0;
+                const finalTotalDue = remAmt + depAmt;
+                const activeIdx = MILESTONES.indexOf(b.status);
+
+                return (
                 <article className="acc-v2-booking-card" key={b.id}>
                   <div className="acc-v2-booking-head">
                     <div>
-                      <small>BOOKING REFERENCE</small>
+                      <small>BOOKING REFERENCE {b.bookingSource === 'partner_assisted' ? '· PARTNER-ASSISTED' : ''}</small>
                       <b>{b.id}</b>
                       <span className="acc-v2-booking-date">
                         Placed {new Date(b.createdAt).toLocaleDateString('en-IN')} · {b.paymentMethod || 'UPI / Card'}
+                        {b.deliveryOtp ? ` · Delivery OTP: ${b.deliveryOtp}` : ''}
                       </span>
                     </div>
                     <span className="booking-status">{b.status}</span>
+                  </div>
+
+                  {/* Progress Timeline */}
+                  <div className="sz-timeline-strip">
+                    {MILESTONES.map((m, idx) => (
+                      <span
+                        key={m}
+                        className={`sz-tl-step ${activeIdx >= idx ? 'done' : ''} ${b.status === m ? 'current' : ''}`}
+                      >
+                        {m}
+                      </span>
+                    ))}
                   </div>
 
                   <div className="acc-v2-booking-items">
@@ -1296,6 +1551,7 @@ export default function AccountPage({
                           <small>
                             Size {item.size || 'M'} · {item.rental || '3 days'} · Qty {item.qty || 1}
                             {item.startDate ? ` · Event ${item.startDate}` : ''}
+                            {item.endDate ? ` → ${item.endDate}` : ''}
                           </small>
                         </div>
                         <strong>₹{Number((item.price || 0) * (item.qty || 1)).toLocaleString('en-IN')}</strong>
@@ -1303,12 +1559,176 @@ export default function AccountPage({
                     ))}
                   </div>
 
+                  {/* Payment & Inspection Breakdown */}
+                  <div className="sz-booking-pay-grid">
+                    <div>
+                      <small>20% ADVANCE ({ps.advanceStatus || 'Pending'})</small>
+                      <b>₹{Number(advAmt).toLocaleString('en-IN')}</b>
+                    </div>
+                    <div>
+                      <small>REMAINING 80% ({ps.finalStatus || 'Pending'})</small>
+                      <b>₹{Number(remAmt).toLocaleString('en-IN')}</b>
+                    </div>
+                    <div>
+                      <small>SECURITY DEPOSIT ({ps.depositStatus || (depAmt > 0 ? 'Pending' : '₹0')})</small>
+                      <b>₹{Number(depAmt).toLocaleString('en-IN')}</b>
+                    </div>
+                    {(ps.refundAmount > 0 || ps.depositRefundAmount > 0) && (
+                      <div>
+                        <small>REFUNDED</small>
+                        <b>₹{Number((ps.refundAmount || 0) + (ps.depositRefundAmount || 0)).toLocaleString('en-IN')}</b>
+                      </div>
+                    )}
+                  </div>
+
+                  {b.inspection?.status && b.inspection.status !== 'Not Scheduled' && (
+                    <div className="sz-inspection-banner">
+                      <strong>Inspection: {b.inspection.status}</strong>
+                      {b.inspection.scheduledDate && (
+                        <span> · {b.inspection.scheduledDate} {b.inspection.scheduledTime || ''}</span>
+                      )}
+                      {b.inspection.notes && <p>{b.inspection.notes}</p>}
+                    </div>
+                  )}
+
+                  {b.returnInspection && (
+                    <div className="sz-inspection-banner">
+                      <strong>Return Inspection: {b.returnInspection.outcome}</strong>
+                      {Number(b.returnInspection.recommendedDeduction || 0) > 0 && (
+                        <span> · Proposed Deduction: ₹{b.returnInspection.recommendedDeduction}</span>
+                      )}
+                      {b.returnInspection.notes && <p>{b.returnInspection.notes}</p>}
+                    </div>
+                  )}
+
                   <div className="acc-v2-booking-foot">
                     <div>
-                      <span>Total Paid</span>
+                      <span>Rental Subtotal</span>
                       <strong>₹{Number(b.total || 0).toLocaleString('en-IN')}</strong>
                     </div>
                     <div className="acc-v2-booking-actions">
+                      {b.returnStatus === 'DEDUCTION_PROPOSED' && (
+                        <button
+                          type="button"
+                          className="btn-dark"
+                          onClick={async () => {
+                            const reason = window.prompt('Explain why you are challenging this deduction:', 'Garment was returned in clean condition without damage');
+                            if (!reason || !reason.trim()) return;
+                            try {
+                              const res = await apiRequest(`/bookings/${b.id}/dispute`, {
+                                method: 'POST',
+                                body: { reason: reason.trim() },
+                              });
+                              updateBookingInList(res.booking);
+                              notify(`Dispute ${res.dispute.id} raised for Admin review.`);
+                            } catch (err) {
+                              notify(err.message || 'Could not raise dispute');
+                            }
+                          }}
+                        >
+                          Challenge Deduction / Dispute
+                        </button>
+                      )}
+                      {b.status === 'Pending Payment' && (
+                        <button
+                          type="button"
+                          className="btn-dark"
+                          onClick={() => handlePayStage(b, 'advance')}
+                        >
+                          Pay 20% Advance (₹{Number(advAmt).toLocaleString('en-IN')})
+                        </button>
+                      )}
+                      {b.status === 'Awaiting Customer Confirmation' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-dark"
+                            onClick={() => handleCustomerDecision(b, 'accept')}
+                          >
+                            Accept Product
+                          </button>
+                          <button
+                            type="button"
+                            className="outline"
+                            onClick={() => handleCustomerDecision(b, 'reject')}
+                          >
+                            Reject (Request Refund)
+                          </button>
+                        </>
+                      )}
+                      {b.status === 'Awaiting Final Payment' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-dark"
+                            onClick={() => handlePayStage(b, 'final')}
+                          >
+                            Pay Remaining + Deposit (₹{Number(finalTotalDue).toLocaleString('en-IN')})
+                          </button>
+                          <button
+                            type="button"
+                            className="outline"
+                            onClick={() => handleChooseCodFinal(b)}
+                          >
+                            Pay at Delivery (Cash/UPI)
+                          </button>
+                        </>
+                      )}
+                      {['Delivered', 'DELIVERED', 'delivered', 'Rental Active', 'RENTAL_ACTIVE'].includes(b.status) && (
+                        <button
+                          type="button"
+                          className="btn-dark"
+                          onClick={() => {
+                            const curEnd = b.items?.[0]?.endDate || b.items?.[0]?.startDate || new Date().toISOString().slice(0, 10);
+                            const nextD = new Date(`${curEnd}T00:00:00`);
+                            nextD.setDate(nextD.getDate() + 2);
+                            setExtendBooking(b);
+                            setExtendDate(nextD.toISOString().slice(0, 10));
+                            setExtendQuote(null);
+                            setExtendError('');
+                          }}
+                        >
+                          Extend Rental
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => setDetailBooking(b)}
+                      >
+                        View Details
+                      </button>
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => setInvoiceBooking(b)}
+                      >
+                        Download Invoice
+                      </button>
+                      {![
+                        'PICKED_UP',
+                        'OUT_FOR_DELIVERY',
+                        'Out for Delivery',
+                        'DELIVERED',
+                        'Delivered',
+                        'RENTAL_ACTIVE',
+                        'Rental Active',
+                        'COMPLETED',
+                        'Completed',
+                        'CANCELLED',
+                        'Cancelled',
+                        'cancelled',
+                        'REJECTED',
+                        'Refunded',
+                      ].includes(b.status) && (
+                        <button
+                          type="button"
+                          className="outline"
+                          onClick={() => handleCancelBooking(b)}
+                        >
+                          Cancel Booking
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="outline"
@@ -1318,7 +1738,7 @@ export default function AccountPage({
                       </button>
                       <button
                         type="button"
-                        className="btn-dark"
+                        className="outline"
                         onClick={() => {
                           setReturnBooking(b.id);
                           go('Return Request');
@@ -1326,10 +1746,18 @@ export default function AccountPage({
                       >
                         Request Return
                       </button>
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => go('Help & Support')}
+                      >
+                        Support
+                      </button>
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <EmptyState
@@ -1492,7 +1920,11 @@ export default function AccountPage({
       <aside className="account-menu sz-acc-menu-v2">
         <div className="account-user sz-acc-user-v2">
           <div className="sz-acc-side-avatar">
-            {(profile.name || 'S').trim().charAt(0).toUpperCase()}
+            {profile.avatar ? (
+              <img src={profile.avatar} alt={profile.name || 'Profile'} />
+            ) : (
+              (profile.name || 'S').trim().charAt(0).toUpperCase()
+            )}
           </div>
           <b>{profile.name || 'StyleZora Member'}</b>
           <small>{profile.email || 'Complete your profile'}</small>
@@ -1528,6 +1960,228 @@ export default function AccountPage({
         <h1>{page}</h1>
         {renderContent()}
       </section>
+
+      <UpiQrPaymentModal
+        open={Boolean(accountPayModal)}
+        title={
+          accountPayModal?.stage === 'advance'
+            ? 'Scan QR & Pay 20% Advance'
+            : 'Scan QR & Pay Remaining 80% + Deposit'
+        }
+        amount={Number(accountPayModal?.order?.amount || 0)}
+        bookingId={accountPayModal?.booking?.id || ''}
+        orderId={accountPayModal?.order?.orderId || ''}
+        qrImageUrl={accountPayModal?.order?.qrImageUrl || ''}
+        qrLimitation={accountPayModal?.order?.qrLimitation || ''}
+        expiresAt={accountPayModal?.order?.expiresAt || ''}
+        checking={accountPaying}
+        error={accountPayErr}
+        breakdownRows={[
+          {
+            label: accountPayModal?.stage === 'advance' ? '20% Advance Due' : 'Remaining 80% Rental',
+            value: `₹${Number(
+              accountPayModal?.stage === 'advance'
+                ? accountPayModal?.order?.amount || 0
+                : accountPayModal?.order?.pricing?.remainingAmount || 0
+            ).toLocaleString('en-IN')}`,
+            highlight: accountPayModal?.stage === 'advance',
+          },
+          ...(accountPayModal?.stage === 'final'
+            ? [
+                {
+                  label: 'Refundable Security Deposit',
+                  value: `₹${Number(accountPayModal?.order?.pricing?.securityDeposit || 0).toLocaleString('en-IN')}`,
+                },
+                {
+                  label: 'Total Payable Now',
+                  value: `₹${Number(accountPayModal?.order?.amount || 0).toLocaleString('en-IN')}`,
+                  highlight: true,
+                },
+              ]
+            : []),
+        ]}
+        onCheckStatus={async () => {
+          if (!accountPayModal?.order?.orderId) return;
+          setAccountPaying(true);
+          setAccountPayErr('');
+          try {
+            const st = await apiRequest(`/payments/qr-status/${encodeURIComponent(accountPayModal.order.orderId)}`);
+            if (st.status === 'Paid' && st.booking) {
+              if (setBookings) {
+                setBookings((prev) => prev.map((x) => (x.id === st.booking.id ? st.booking : x)));
+              }
+              setAccountPayModal(null);
+              notify(`Payment verified! Booking ${st.booking.id} updated.`);
+            } else if (st.status === 'Expired') {
+              setAccountPayErr('QR code expired. Click "Regenerate New QR" to retry.');
+            } else {
+              setAccountPayErr('Awaiting verified payment confirmation.');
+            }
+          } catch (err) {
+            setAccountPayErr(err.message || 'Could not check payment status');
+          } finally {
+            setAccountPaying(false);
+          }
+        }}
+        onRetry={async () => {
+          if (!accountPayModal?.booking?.id) return;
+          setAccountPaying(true);
+          setAccountPayErr('');
+          try {
+            const order = await apiRequest('/payments/create-order', {
+              method: 'POST',
+              body: {
+                bookingId: accountPayModal.booking.id,
+                stage: accountPayModal.stage,
+                paymentMethod: 'upi_qr',
+              },
+            });
+            setAccountPayModal((m) => ({ ...m, order }));
+          } catch (err) {
+            setAccountPayErr(err.message || 'Could not regenerate QR');
+          } finally {
+            setAccountPaying(false);
+          }
+        }}
+        onCancel={() => setAccountPayModal(null)}
+      />
+
+      {extendBooking && (
+        <div className="sz-modal-backdrop" onClick={() => setExtendBooking(null)}>
+          <div className="sz-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sz-modal-head">
+              <div>
+                <p className="eyebrow">RENTAL EXTENSION</p>
+                <h3>Extend Booking {extendBooking.id}</h3>
+              </div>
+              <button type="button" className="sz-modal-close" onClick={() => setExtendBooking(null)}>✕</button>
+            </div>
+            <div className="sz-modal-body">
+              <div className="sz-pay-breakdown" style={{ marginBottom: 12 }}>
+                <p><span>Current End Date</span><strong>{extendBooking.items?.[0]?.endDate || extendBooking.items?.[0]?.startDate || '—'}</strong></p>
+                <p><span>Grace Period Policy</span><b>6 hours after end date; 25%/day late fee after grace</b></p>
+              </div>
+              <label className="sz-utr-label">
+                <span>Select New End Date</span>
+                <input
+                  type="date"
+                  value={extendDate}
+                  min={extendBooking.items?.[0]?.endDate || extendBooking.items?.[0]?.startDate || ''}
+                  onChange={(e) => {
+                    setExtendDate(e.target.value);
+                    setExtendQuote(null);
+                    setExtendError('');
+                  }}
+                />
+              </label>
+              {extendQuote && (
+                <div className="sz-pay-breakdown" style={{ marginTop: 12 }}>
+                  <p><span>Extra Days</span><b>+{extendQuote.extraDays} day(s)</b></p>
+                  <p><span>Extension Fee</span><strong className="sz-pay-highlight">₹{Number(extendQuote.extensionAmount).toLocaleString('en-IN')}</strong></p>
+                </div>
+              )}
+              {extendError && <div className="sz-pay-error">{extendError}</div>}
+            </div>
+            <div className="sz-modal-actions">
+              {!extendQuote ? (
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={async () => {
+                    setExtendError('');
+                    try {
+                      const q = await apiRequest(`/bookings/${extendBooking.id}/extend/quote`, {
+                        method: 'POST',
+                        body: { newEndDate: extendDate },
+                      });
+                      setExtendQuote(q);
+                    } catch (err) {
+                      setExtendError(err.message || 'Dates unavailable for extension');
+                    }
+                  }}
+                >
+                  Check Availability &amp; Price
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={async () => {
+                    try {
+                      const order = await apiRequest('/payments/create-order', {
+                        method: 'POST',
+                        body: {
+                          bookingId: extendBooking.id,
+                          stage: 'extension',
+                          newEndDate: extendQuote.newEndDate,
+                        },
+                      });
+                      setExtendBooking(null);
+                      setAccountPayErr('');
+                      setAccountPayModal({ booking: extendBooking, stage: 'extension', order });
+                    } catch (err) {
+                      setExtendError(err.message || 'Could not initiate extension payment');
+                    }
+                  }}
+                >
+                  Pay ₹{Number(extendQuote.extensionAmount).toLocaleString('en-IN')} via UPI QR
+                </button>
+              )}
+              <button type="button" className="outline" onClick={() => setExtendBooking(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {detailBooking && (
+        <div className="sz-modal-backdrop" onClick={() => setDetailBooking(null)}>
+          <div className="sz-modal-card sz-qr-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="sz-modal-head">
+              <div>
+                <p className="eyebrow">BOOKING TIMELINE &amp; DETAILS</p>
+                <h3>Booking {detailBooking.id}</h3>
+              </div>
+              <button type="button" className="sz-modal-close" onClick={() => setDetailBooking(null)}>✕</button>
+            </div>
+            <div className="sz-modal-body">
+              <div className="sz-pay-breakdown" style={{ marginBottom: 14 }}>
+                <p><span>Status</span><strong>{detailBooking.status}</strong></p>
+                <p><span>Delivery Status</span><b>{detailBooking.deliveryStatus || 'PENDING'}</b></p>
+                <p><span>Return Status</span><b>{detailBooking.returnStatus || 'NONE'}</b></p>
+                <p><span>Delivery OTP</span><strong>{detailBooking.deliveryOtp || '—'}</strong></p>
+                <p><span>Return OTP</span><strong>{detailBooking.returnOtp || '—'}</strong></p>
+                <p><span>Vendor</span><b>{detailBooking.vendorEmail || 'StyleZora Boutique'}</b></p>
+                {detailBooking.cancellation && (
+                  <p><span>Cancellation Fee / Refundable</span><b>₹{detailBooking.cancellation.cancellationFee} / ₹{detailBooking.cancellation.refundableAmount}</b></p>
+                )}
+              </div>
+              <strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>STATUS TIMELINE</strong>
+              <div style={{ display: 'grid', gap: 8, maxHeight: 220, overflowY: 'auto' }}>
+                {(detailBooking.timeline || []).map((t, idx) => (
+                  <div key={idx} style={{ padding: '8px 10px', borderRadius: 10, background: '#faf7f1', border: '1px solid #efe6d5', fontSize: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                      <span>{t.status}</span>
+                      <span style={{ color: '#7a7065', fontWeight: 500 }}>{t.at ? new Date(t.at).toLocaleString('en-IN') : ''}</span>
+                    </div>
+                    {t.note && <div style={{ color: '#5a5046', marginTop: 2 }}>{t.note}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="sz-modal-actions">
+              <button type="button" className="btn-dark" onClick={() => { setInvoiceBooking(detailBooking); setDetailBooking(null); }}>
+                Download Invoice
+              </button>
+              <button type="button" className="outline" onClick={() => setDetailBooking(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <BookingReceiptModal
+        booking={invoiceBooking}
+        onClose={() => setInvoiceBooking(null)}
+      />
     </div>
   );
 }

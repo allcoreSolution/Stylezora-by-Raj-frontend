@@ -90,6 +90,7 @@ export default function Header({
   savedCount,
   cartCount,
   authUser,
+  profile,
   query = '',
   setQuery,
   category = 'All',
@@ -320,6 +321,28 @@ export default function Header({
           </div>
 
           <div className="sz-ecom-actions">
+            <button
+              type="button"
+              className="sz-ecom-act-btn sz-wish-btn"
+              aria-label="Wishlist"
+              onClick={() => go('Wishlist')}
+            >
+              <Heart size={17} />
+              <span>Wishlist</span>
+              {savedCount > 0 && <sup>{savedCount}</sup>}
+            </button>
+
+            <button
+              type="button"
+              className="sz-ecom-act-btn sz-cart-btn sz-cart-pill"
+              aria-label="Cart"
+              onClick={() => go('Shopping Bag')}
+            >
+              <ShoppingBag size={17} />
+              <span>Cart</span>
+              {cartCount > 0 && <sup>{cartCount}</sup>}
+            </button>
+
             <div className="sz-pop-anchor">
               <button
                 type="button"
@@ -330,8 +353,28 @@ export default function Header({
                   setLocOpen(false);
                 }}
               >
-                <UserRound size={16} />
-                <span>{authUser ? authUser.name?.split(' ')[0] || 'Account' : 'Login'}</span>
+                {authUser ? (
+                  <span className="sz-head-avatar">
+                    {profile?.avatar || authUser?.avatar ? (
+                      <img
+                        src={profile?.avatar || authUser?.avatar}
+                        alt={profile?.name || authUser.name || 'Profile'}
+                      />
+                    ) : (
+                      <i>{(profile?.name || authUser.name || authUser.email || 'S')[0].toUpperCase()}</i>
+                    )}
+                    <em className="sz-head-online" />
+                  </span>
+                ) : (
+                  <span className="sz-head-user-ico">
+                    <UserRound size={15} />
+                  </span>
+                )}
+                <span>
+                  {authUser
+                    ? (profile?.name || authUser.name || 'Account').split(' ')[0]
+                    : 'Login'}
+                </span>
                 <ChevronDown size={13} />
               </button>
               {accountOpen && (
@@ -340,11 +383,18 @@ export default function Header({
                     {authUser ? (
                       <div className="sz-acc-user-row">
                         <span className="sz-acc-avatar">
-                          {(authUser.name || authUser.email || 'S')[0].toUpperCase()}
+                          {profile?.avatar || authUser?.avatar ? (
+                            <img
+                              src={profile?.avatar || authUser?.avatar}
+                              alt={profile?.name || authUser.name || 'Profile'}
+                            />
+                          ) : (
+                            (profile?.name || authUser.name || authUser.email || 'S')[0].toUpperCase()
+                          )}
                         </span>
                         <div className="sz-acc-user-meta">
-                          <strong>{authUser.name || 'StyleZora Member'}</strong>
-                          <small>{authUser.email}</small>
+                          <strong>{profile?.name || authUser.name || 'StyleZora Member'}</strong>
+                          <small>{profile?.email || authUser.email}</small>
                         </div>
                         <span className="sz-acc-tier">PRIVÉ</span>
                       </div>
@@ -510,28 +560,6 @@ export default function Header({
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              className="sz-ecom-act-btn sz-wish-btn"
-              aria-label="Wishlist"
-              onClick={() => go('Wishlist')}
-            >
-              <Heart size={17} />
-              <span>Wishlist</span>
-              {savedCount > 0 && <sup>{savedCount}</sup>}
-            </button>
-
-            <button
-              type="button"
-              className="sz-ecom-act-btn sz-cart-btn sz-cart-pill"
-              aria-label="Cart"
-              onClick={() => go('Shopping Bag')}
-            >
-              <ShoppingBag size={17} />
-              <span>Cart</span>
-              {cartCount > 0 && <sup>{cartCount}</sup>}
-            </button>
           </div>
         </div>
 
