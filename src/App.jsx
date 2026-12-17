@@ -302,6 +302,28 @@ function App() {
     };
   }, [location.pathname]);
 
+  // Live sync Customer bookings, returns, and profile from backend/MongoDB
+  useEffect(() => {
+    if (!authUser?.token) return;
+    let active = true;
+    const syncCustomerData = () => {
+      apiRequest('/portal', { token: authUser.token })
+        .then((res) => {
+          if (!active || !res) return;
+          if (Array.isArray(res.bookings)) setBookings(res.bookings);
+          if (Array.isArray(res.returns)) setReturnRequests(res.returns);
+          if (res.profile) setProfile((prev) => ({ ...prev, ...res.profile }));
+        })
+        .catch(() => {});
+    };
+    syncCustomerData();
+    window.addEventListener('focus', syncCustomerData);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', syncCustomerData);
+    };
+  }, [authUser?.token]);
+
   useEffect(() => {
     const next = resolvePageFromPath(location.pathname);
     setPage(next);
@@ -527,6 +549,7 @@ function App() {
       return (
         <AuthPage
           initialMode="login"
+          products={liveProducts}
           onAuthSuccess={handleAuthSuccess}
           notify={notify}
           go={go}
@@ -537,6 +560,7 @@ function App() {
       return (
         <AuthPage
           initialMode={page === 'Sign Up' ? 'signup' : 'login'}
+          products={liveProducts}
           onAuthSuccess={handleAuthSuccess}
           notify={notify}
           go={go}

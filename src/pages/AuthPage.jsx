@@ -13,11 +13,12 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react';
-import { IMG } from '../data/products';
+import { IMG, products as fallbackProducts } from '../data/products';
 import { apiRequest } from '../api/client';
 
 export default function AuthPage({
   initialMode = 'login',
+  products: propProducts,
   onAuthSuccess,
   notify,
   go,
@@ -60,6 +61,25 @@ export default function AuthPage({
   });
 
   const cardRef = useRef(null);
+  const [liveShowcase, setLiveShowcase] = useState(() =>
+    Array.isArray(propProducts) && propProducts.length ? propProducts : fallbackProducts
+  );
+
+  useEffect(() => {
+    if (Array.isArray(propProducts) && propProducts.length) {
+      setLiveShowcase(propProducts);
+      return;
+    }
+    apiRequest('/products')
+      .then((list) => {
+        if (Array.isArray(list) && list.length) setLiveShowcase(list);
+      })
+      .catch(() => {});
+  }, [propProducts]);
+
+  const colA = liveShowcase.filter((_, i) => i % 3 === 0).slice(0, 6);
+  const colB = liveShowcase.filter((_, i) => i % 3 === 1).slice(0, 6);
+  const colC = liveShowcase.filter((_, i) => i % 3 === 2).slice(0, 6);
 
   useEffect(() => {
     setMode(initialMode);
@@ -290,28 +310,74 @@ export default function AuthPage({
   return (
     <div className="wrap page-wrap auth-v2-page">
       <div className="auth-shell">
-        {/* Left Editorial Visual */}
-        <div className="auth-visual">
-          <img src={IMG.hero} alt="StyleZora Luxury Wardrobe" />
-          <div className="auth-visual-overlay">
+        {/* Left Motion Showcase: Live Products in Animated Chunks */}
+        <div className="auth-motion-showcase">
+          <div className="auth-motion-head">
             <span className="auth-prive-pill">
-              <Sparkles size={11} /> STYLEZORA PRIVÉ
+              <Sparkles size={11} /> STYLEZORA PRIVÉ · {liveShowcase.length} LIVE LOOKS
             </span>
             <h2>
-              Your Dream Wardrobe,
-              <br />
-              <em>One Click Away.</em>
+              Your Dream Wardrobe, <em>One Click Away.</em>
             </h2>
+          </div>
+
+          <div className="auth-marquee-grid" aria-label="Live Rental Catalog">
+            <div className="auth-marquee-col up">
+              <div className="auth-marquee-track">
+                {[...colA, ...colA].map((item, idx) => (
+                  <button
+                    type="button"
+                    key={`a-${item.id}-${idx}`}
+                    className="auth-live-card"
+                    onClick={() => go('Shop All')}
+                    title={item.name}
+                  >
+                    <img src={item.image || IMG.hero} alt={item.name} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="auth-marquee-col down">
+              <div className="auth-marquee-track">
+                {[...colB, ...colB].map((item, idx) => (
+                  <button
+                    type="button"
+                    key={`b-${item.id}-${idx}`}
+                    className="auth-live-card"
+                    onClick={() => go('Shop All')}
+                    title={item.name}
+                  >
+                    <img src={item.image || IMG.hero} alt={item.name} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="auth-marquee-col up">
+              <div className="auth-marquee-track">
+                {[...colC, ...colC].map((item, idx) => (
+                  <button
+                    type="button"
+                    key={`c-${item.id}-${idx}`}
+                    className="auth-live-card"
+                    onClick={() => go('Shop All')}
+                    title={item.name}
+                  >
+                    <img src={item.image || IMG.hero} alt={item.name} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="auth-motion-foot">
             <ul className="auth-perks">
               <li>
-                <CheckCircle2 size={14} /> Welcome code <b>STYLE20</b> for 20%
-                off your first rental
+                <CheckCircle2 size={14} /> Code <b>STYLE20</b> for 20% off
               </li>
               <li>
-                <CheckCircle2 size={14} /> Sign in with Password or 6-digit Email OTP
-              </li>
-              <li>
-                <CheckCircle2 size={14} /> Instant login alerts &amp; password reset emails
+                <CheckCircle2 size={14} /> Password or 6-digit Email OTP
               </li>
             </ul>
           </div>

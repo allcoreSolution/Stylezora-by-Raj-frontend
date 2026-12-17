@@ -112,19 +112,6 @@ export default function Footer({ go, notify }) {
               {x}
             </button>
           ))}
-          <a
-            href="/vendor"
-            style={{
-              color: '#d9b77d',
-              textDecoration: 'none',
-              display: 'block',
-              margin: '11px 0',
-              fontSize: '11px',
-              fontWeight: 700,
-            }}
-          >
-            👑 Vendor Portal ↗
-          </a>
         </div>
 
         <div>
@@ -183,6 +170,7 @@ export default function Footer({ go, notify }) {
               <span>GPay</span>
               <span>Visa</span>
               <span>Mastercard</span>
+              <span>RuPay</span>
               <span>COD</span>
             </div>
           </div>
@@ -193,17 +181,6 @@ export default function Footer({ go, notify }) {
       <div className="footer-bottom">
         <span>© 2026 STYLEZORA. All rights reserved.</span>
         <span>Rent. Wear. Return. Repeat.</span>
-        <a
-          href="/admin"
-          style={{
-            color: '#c6a16a',
-            textDecoration: 'none',
-            fontSize: '11px',
-            fontWeight: 600,
-          }}
-        >
-          👑 Admin Panel
-        </a>
         <button
           type="button"
           className="footer-top-btn"

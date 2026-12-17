@@ -13,6 +13,7 @@ import {
   MapPin,
   MessageSquare,
   Phone,
+  Ruler,
   Search,
   ShieldCheck,
   Sparkles,
@@ -124,12 +125,78 @@ const FAQ_CATS = [
   'Pricing & Deposit',
 ];
 
-const SIZE_ROWS = [
-  ['XS', '32–33', '25–26', '35–36'],
-  ['S', '34–35', '27–28', '37–38'],
-  ['M', '36–37', '29–30', '39–40'],
-  ['L', '38–40', '31–33', '41–43'],
-  ['XL', '41–43', '34–36', '44–46'],
+const SIZE_TABLES = {
+  Women: {
+    label: "Women's Ethnic & Gowns",
+    note: 'Lehengas, Anarkalis, Shararas & Evening Gowns. Most designer blouses include 1.5–2 in internal margin.',
+    headers: ['Size', 'UK / IND', 'Bust', 'Waist', 'Hip', 'Blouse Length'],
+    rows: [
+      ['XS', '6 / 32', [32, 33], [25, 26], [35, 36], [13.5, 14]],
+      ['S', '8 / 34', [34, 35], [27, 28], [37, 38], [14, 14.5]],
+      ['M', '10 / 36', [36, 37], [29, 30], [39, 40], [14.5, 15]],
+      ['L', '12 / 38', [38, 40], [31, 33], [41, 43], [15, 15.5]],
+      ['XL', '14 / 40', [41, 43], [34, 36], [44, 46], [15.5, 16]],
+      ['XXL', '16 / 42', [44, 46], [37, 39], [47, 49], [16, 16.5]],
+    ],
+  },
+  Men: {
+    label: "Men's Sherwanis & Suits",
+    note: 'Sherwanis, Bandhgalas, Tuxedos & Kurta Sets. Measure chest at fullest point and shoulder seam-to-seam.',
+    headers: ['Size', 'IND / US', 'Chest', 'Waist', 'Shoulder', 'Sleeve'],
+    rows: [
+      ['S', '36', [36, 37], [30, 31], [17, 17.5], [24, 24.5]],
+      ['M', '38', [38, 39], [32, 33], [17.5, 18], [24.5, 25]],
+      ['L', '40', [40, 41], [34, 35], [18.5, 19], [25, 25.5]],
+      ['XL', '42', [42, 43], [36, 38], [19, 19.5], [25.5, 26]],
+      ['XXL', '44', [44, 46], [39, 41], [20, 20.5], [26, 26.5]],
+    ],
+  },
+  Footwear: {
+    label: 'Footwear (Juttis, Heels & Loafers)',
+    note: 'Stand on a sheet of paper, mark heel to longest toe, and match your foot length below.',
+    headers: ['IND / UK', 'US', 'EU', 'Foot Length', 'Recommended Fit', 'Width'],
+    rows: [
+      ['5', '6', '38', [9.1, 9.3], 'Standard', 'Regular'],
+      ['6', '7', '39', [9.4, 9.6], 'Standard', 'Regular'],
+      ['7', '8', '40', [9.7, 9.9], 'True to Size', 'Regular / Wide'],
+      ['8', '9', '41', [10.0, 10.2], 'True to Size', 'Regular / Wide'],
+      ['9', '10', '42', [10.3, 10.6], 'True to Size', 'Wide Friendly'],
+      ['10', '11', '43', [10.7, 11.0], 'Relaxed', 'Wide Friendly'],
+    ],
+  },
+  Sarees: {
+    label: 'Sarees & Free-Size Edits',
+    note: 'Pre-draped & heritage silk sarees come in Free Size (5.5m saree + 0.8m–1m blouse piece or adjustable blouse).',
+    headers: ['Category', 'Saree Length', 'Blouse Fit', 'Waist Adjust', 'Petticoat', 'Height Range'],
+    rows: [
+      ['Heritage Silk', '5.5 meters', '34–40 (Adjustable)', 'Drawstring Free', 'Included on request', '5\'0" – 5\'9"'],
+      ['Pre-Draped', 'Free Drape', 'S / M / L Hooked', '26–36 in', 'Built-in Lycra', '5\'1" – 5\'8"'],
+      ['Kids Ethnic', 'Age 4–12 yrs', 'Chest 24–31 in', 'Elasticated', 'Soft Cotton', '3\'4" – 4\'10"'],
+    ],
+  },
+};
+
+const MEASURE_STEPS = [
+  {
+    step: '01',
+    title: 'Bust / Chest',
+    desc: 'Wrap a soft measuring tape horizontally around the fullest part of your chest, keeping arms relaxed at your sides.',
+  },
+  {
+    step: '02',
+    title: 'Natural Waist',
+    desc: 'Measure around the narrowest part of your torso (about 1 inch above the navel) — key for lehenga skirts & trousers.',
+  },
+  {
+    step: '03',
+    title: 'Full Hip',
+    desc: 'Stand with feet together and measure around the widest part of your hips for fitted gowns, sherwanis & shararas.',
+  },
+  {
+    step: '04',
+    title: 'Shoulder & Length',
+    desc: 'Measure across the back from shoulder bone to shoulder bone. For footwear, measure heel-to-toe while standing.',
+  },
 ];
 
 export default function InfoPage({ page, bookings, go, notify }) {
@@ -150,6 +217,37 @@ export default function InfoPage({ page, bookings, go, notify }) {
     message: '',
   });
   const [submittedTicket, setSubmittedTicket] = useState(null);
+  const [sizeCat, setSizeCat] = useState('Women');
+  const [sizeUnit, setSizeUnit] = useState('in');
+  const [fitCalc, setFitCalc] = useState({ bust: '36', waist: '29', hip: '39' });
+
+  const formatRange = (val) => {
+    if (!Array.isArray(val)) return val;
+    const [a, b] = val;
+    if (sizeUnit === 'cm') {
+      return `${Math.round(a * 2.54)}–${Math.round(b * 2.54)} cm`;
+    }
+    return `${a}–${b} in`;
+  };
+
+  const recommendedSize = useMemo(() => {
+    const b = Number(fitCalc.bust || 0);
+    const w = Number(fitCalc.waist || 0);
+    if (!b && !w) return 'M';
+    if (sizeCat === 'Men') {
+      if (b <= 37 && w <= 31) return 'S (36)';
+      if (b <= 39 && w <= 33) return 'M (38)';
+      if (b <= 41 && w <= 35) return 'L (40)';
+      if (b <= 43 && w <= 38) return 'XL (42)';
+      return 'XXL (44)';
+    }
+    if (b <= 33 && w <= 26) return 'XS';
+    if (b <= 35 && w <= 28) return 'S';
+    if (b <= 37 && w <= 30) return 'M';
+    if (b <= 40 && w <= 33) return 'L';
+    if (b <= 43 && w <= 36) return 'XL';
+    return 'XXL';
+  }, [fitCalc, sizeCat]);
 
   const filteredFaqs = useMemo(() => {
     const q = faqQuery.trim().toLowerCase();
@@ -563,36 +661,153 @@ export default function InfoPage({ page, bookings, go, notify }) {
           </div>
         </div>
       ) : page === 'Size Guide' ? (
-        <div className="size-guide-wrap">
-          <p className="size-guide-note">
-            Use this general guide as a starting point. Garment measurements on
-            each product page take priority because fit varies by design.
-          </p>
-          <div className="size-guide-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Size</th>
-                  <th>Bust (in)</th>
-                  <th>Waist (in)</th>
-                  <th>Hip (in)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {SIZE_ROWS.map((r) => (
-                  <tr key={r[0]}>
-                    {r.map((v) => (
-                      <td key={v}>{v}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="sz-guide-wrap">
+          {/* Category Tabs & Unit Switcher */}
+          <div className="sz-guide-toolbar">
+            <div className="sz-guide-tabs">
+              {Object.entries(SIZE_TABLES).map(([key, cfg]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`sz-booking-tab-pill ${sizeCat === key ? 'active' : ''}`}
+                  onClick={() => setSizeCat(key)}
+                >
+                  {cfg.label}
+                </button>
+              ))}
+            </div>
+            <div className="sz-unit-toggle">
+              <button
+                type="button"
+                className={sizeUnit === 'in' ? 'active' : ''}
+                onClick={() => setSizeUnit('in')}
+              >
+                Inches (in)
+              </button>
+              <button
+                type="button"
+                className={sizeUnit === 'cm' ? 'active' : ''}
+                onClick={() => setSizeUnit('cm')}
+              >
+                Centimeters (cm)
+              </button>
+            </div>
           </div>
-          <p className="size-guide-note">
-            For the best fit, measure over light clothing and contact our team if
-            you are between sizes.
+
+          <p className="sz-guide-lead">
+            <Ruler size={15} /> {SIZE_TABLES[sizeCat].note}
           </p>
+
+          {/* Main Size Chart + Interactive Fit Finder */}
+          <div className="sz-guide-main-grid">
+            <div className="sz-guide-table-card">
+              <div className="sz-guide-table-head">
+                <h3>{SIZE_TABLES[sizeCat].label} Chart</h3>
+                <span>Unit: {sizeUnit === 'in' ? 'Inches' : 'Centimeters'}</span>
+              </div>
+              <div className="sz-receipt-table-wrap">
+                <table className="sz-receipt-table">
+                  <thead>
+                    <tr>
+                      {SIZE_TABLES[sizeCat].headers.map((h) => (
+                        <th key={h}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SIZE_TABLES[sizeCat].rows.map((r, rIdx) => (
+                      <tr key={rIdx}>
+                        {r.map((v, cIdx) => (
+                          <td key={cIdx}>
+                            {cIdx === 0 ? <strong>{v}</strong> : formatRange(v)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <aside className="sz-fit-calc-card">
+              <small>INTERACTIVE FIT FINDER</small>
+              <h3>Find Your Recommended Size</h3>
+              <p>Enter your measurements in inches to get an instant couture fit recommendation.</p>
+              <div className="sz-fit-inputs">
+                <label>
+                  <span>{sizeCat === 'Men' ? 'Chest (in)' : 'Bust (in)'}</span>
+                  <input
+                    type="number"
+                    min="24"
+                    max="54"
+                    value={fitCalc.bust}
+                    onChange={(e) => setFitCalc((p) => ({ ...p, bust: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  <span>Waist (in)</span>
+                  <input
+                    type="number"
+                    min="22"
+                    max="50"
+                    value={fitCalc.waist}
+                    onChange={(e) => setFitCalc((p) => ({ ...p, waist: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  <span>Hip (in)</span>
+                  <input
+                    type="number"
+                    min="28"
+                    max="56"
+                    value={fitCalc.hip}
+                    onChange={(e) => setFitCalc((p) => ({ ...p, hip: e.target.value }))}
+                  />
+                </label>
+              </div>
+              <div className="sz-fit-result">
+                <span>Recommended StyleZora Size</span>
+                <strong>{recommendedSize}</strong>
+                <small>Between two sizes? Pick the larger size for effortless drape &amp; comfort.</small>
+              </div>
+            </aside>
+          </div>
+
+          {/* 4-Step How to Measure Guide */}
+          <div className="sz-measure-section">
+            <div className="sz-measure-head">
+              <p className="eyebrow">MEASUREMENT GUIDE</p>
+              <h2>How to Measure at Home</h2>
+            </div>
+            <div className="sz-measure-grid">
+              {MEASURE_STEPS.map((m) => (
+                <article key={m.step} className="sz-measure-card">
+                  <span>STEP {m.step}</span>
+                  <h4>{m.title}</h4>
+                  <p>{m.desc}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+
+          {/* Fit Guarantee Banner */}
+          <div className="sz-guide-guarantee">
+            <div>
+              <small>STYLEZORA FIT GUARANTEE</small>
+              <h3>Need Complimentary Sizing Help?</h3>
+              <p>
+                Our stylists verify garment chest, waist, and length measurements before dispatch. Chat with us for custom blouse/kurta fit guidance.
+              </p>
+            </div>
+            <div className="sz-guide-cta">
+              <button className="btn-dark" onClick={() => go('Shop All')}>
+                Browse Rental Catalog <ArrowRight size={15} />
+              </button>
+              <button className="outline" onClick={() => go('Contact Us')}>
+                Ask a Stylist
+              </button>
+            </div>
+          </div>
         </div>
       ) : page === 'Cancellation Policy' ? (
         <div className="policy-v2-wrap">

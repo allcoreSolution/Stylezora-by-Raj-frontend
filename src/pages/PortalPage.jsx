@@ -174,20 +174,52 @@ export default function PortalPage({ portalMode = 'all' }) {
     return () => clearTimeout(t);
   }, [partnerCooldown]);
   const [data, setData] = useState(null);
-  const [tab, setTab] = useState(() => {
+  const portalBase = portalMode === 'all' ? 'portal' : portalMode;
+  const toTabSlug = (tName) =>
+    String(tName || 'Dashboard')
+      .toLowerCase()
+      .replace(/&/g, 'and')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+
+  const resolveTabFromUrl = () => {
     try {
+      const parts = window.location.pathname.toLowerCase().split('/').filter(Boolean);
+      const slug = parts[1];
+      if (slug && slug !== 'login' && slug !== 'register') {
+        const match = ALL_TABS.find((t) => toTabSlug(t) === slug);
+        if (match) return match;
+      }
       return sessionStorage.getItem(`sz-portal-tab-${portalMode}`) || 'Dashboard';
     } catch {
       return 'Dashboard';
     }
-  });
+  };
+
+  const [tab, setTab] = useState(resolveTabFromUrl);
+
   useEffect(() => {
     try {
       sessionStorage.setItem(`sz-portal-tab-${portalMode}`, tab);
     } catch {
       // ignore
     }
-  }, [tab, portalMode]);
+    const targetPath = session
+      ? `/${portalBase}/${toTabSlug(tab)}`
+      : `/${portalBase}/${authMode === 'register' ? 'register' : 'login'}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+    document.title = session
+      ? `STYLEZORA ${portalBase.toUpperCase()} — ${tab}`
+      : `STYLEZORA ${portalBase.toUpperCase()} — Sign In`;
+  }, [tab, portalMode, portalBase, session, authMode]);
+
+  useEffect(() => {
+    const onPop = () => setTab(resolveTabFromUrl());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [portalMode]);
   const [msg, setMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
