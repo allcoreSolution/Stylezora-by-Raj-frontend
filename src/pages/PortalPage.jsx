@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
+import BulkDeleteBar from '../components/BulkDeleteBar';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -337,6 +338,8 @@ export default function PortalPage({ portalMode = 'all' }) {
     deliveryCollectCod: true,
   });
   const [selectedBookings, setSelectedBookings] = useState([]);
+  const [selectedProducts, setSelectedProducts] = useState([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [settings, setSettings] = useState(() => {
     try {
@@ -879,6 +882,46 @@ export default function PortalPage({ portalMode = 'all' }) {
         ),
       }));
       notify(`Order ${id} updated to "${nice(status)}"`);
+    }
+  };
+
+  const handleBulkDeleteBookings = async () => {
+    if (!selectedBookings.length) return;
+    if (!window.confirm(`Delete ${selectedBookings.length} selected bookings? This cannot be undone.`)) return;
+    setBulkDeleting(true);
+    try {
+      const res = await call('/bulk-delete', 'POST', { resource: 'bookings', ids: selectedBookings });
+      const deletedSet = new Set(res?.deletedIds || selectedBookings);
+      setData((prev) =>
+        prev ? { ...prev, bookings: (prev.bookings || []).filter((b) => !deletedSet.has(b.id)) } : prev
+      );
+      notify(`Deleted ${res?.deletedCount ?? selectedBookings.length} bookings.`);
+      setSelectedBookings([]);
+      loadData();
+    } catch (err) {
+      notify(err?.message || 'Could not bulk delete bookings');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleBulkDeleteProducts = async () => {
+    if (!selectedProducts.length) return;
+    if (!window.confirm(`Delete ${selectedProducts.length} selected products from catalog?`)) return;
+    setBulkDeleting(true);
+    try {
+      const res = await call('/bulk-delete', 'POST', { resource: 'products', ids: selectedProducts });
+      const deletedSet = new Set(res?.deletedIds || selectedProducts);
+      setData((prev) =>
+        prev ? { ...prev, products: (prev.products || []).filter((p) => !deletedSet.has(p.id)) } : prev
+      );
+      notify(`Deleted ${res?.deletedCount ?? selectedProducts.length} products.`);
+      setSelectedProducts([]);
+      loadData();
+    } catch (err) {
+      notify(err?.message || 'Could not bulk delete products');
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -3054,6 +3097,16 @@ export default function PortalPage({ portalMode = 'all' }) {
                           Mark {nice(st)}
                         </button>
                       ))}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="sz-bulk-del-btn"
+                        disabled={bulkDeleting}
+                        onClick={handleBulkDeleteBookings}
+                      >
+                        <Trash2 size={13} /> {bulkDeleting ? 'Deleting...' : `Delete (${selectedBookings.length})`}
+                      </button>
+                    )}
                   </>
                 )}
                 <button
@@ -3729,12 +3782,48 @@ export default function PortalPage({ portalMode = 'all' }) {
               </div>
             </div>
 
+            {/* Bulk Delete Bar (Admin & Vendor) */}
+            {canManageProducts && (
+              <BulkDeleteBar
+                totalCount={filteredProducts.length}
+                selectedIds={selectedProducts}
+                onToggleSelectAll={() =>
+                  setSelectedProducts(
+                    filteredProducts.length > 0 &&
+                      filteredProducts.every((p) => selectedProducts.includes(p.id))
+                      ? []
+                      : filteredProducts.map((p) => p.id)
+                  )
+                }
+                onClear={() => setSelectedProducts([])}
+                onBulkDelete={handleBulkDeleteProducts}
+                label="products"
+                busy={bulkDeleting}
+              />
+            )}
+
             {/* Products Grid OR Table */}
             {prodViewMode === 'grid' ? (
               <div className="adm-products-grid">
                 {filteredProducts.map((p) => (
                   <div className="adm-product-card" key={p.id}>
                     <div className="adm-prod-photo">
+                      {canManageProducts && (
+                        <input
+                          type="checkbox"
+                          className="sz-bulk-check"
+                          style={{ position: 'absolute', top: 10, left: 10, zIndex: 4, width: 18, height: 18 }}
+                          checked={selectedProducts.includes(p.id)}
+                          onChange={(e) =>
+                            setSelectedProducts((prev) =>
+                              e.target.checked
+                                ? [...new Set([...prev, p.id])]
+                                : prev.filter((id) => id !== p.id)
+                            )
+                          }
+                          title={`Select ${p.name}`}
+                        />
+                      )}
                       <img src={p.image} alt={p.name} />
                       <span className="adm-prod-tag">{p.tag || 'Rental'}</span>
                       <span className="adm-prod-cat">{p.category}</span>
@@ -3789,6 +3878,23 @@ export default function PortalPage({ portalMode = 'all' }) {
                   <table className="adm-table">
                     <thead>
                       <tr>
+                        {canManageProducts && (
+                          <th style={{ width: 34 }}>
+                            <input
+                              type="checkbox"
+                              className="sz-bulk-check"
+                              checked={
+                                filteredProducts.length > 0 &&
+                                filteredProducts.every((p) => selectedProducts.includes(p.id))
+                              }
+                              onChange={(e) =>
+                                setSelectedProducts(
+                                  e.target.checked ? filteredProducts.map((p) => p.id) : []
+                                )
+                              }
+                            />
+                          </th>
+                        )}
                         <th>Product</th>
                         <th>Category</th>
                         <th>Sizes</th>
@@ -3800,6 +3906,22 @@ export default function PortalPage({ portalMode = 'all' }) {
                     <tbody>
                       {filteredProducts.map((p) => (
                         <tr key={p.id}>
+                          {canManageProducts && (
+                            <td>
+                              <input
+                                type="checkbox"
+                                className="sz-bulk-check"
+                                checked={selectedProducts.includes(p.id)}
+                                onChange={(e) =>
+                                  setSelectedProducts((prev) =>
+                                    e.target.checked
+                                      ? [...new Set([...prev, p.id])]
+                                      : prev.filter((id) => id !== p.id)
+                                  )
+                                }
+                              />
+                            </td>
+                          )}
                           <td>
                             <div className="adm-prod-cell">
                               <img src={p.image} alt={p.name} />

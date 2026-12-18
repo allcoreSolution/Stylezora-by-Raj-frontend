@@ -629,7 +629,7 @@ function App() {
         />
       );
     }
-    if (page === 'Track Your Order') return <TrackPage />;
+    if (page === 'Track Your Order') return <TrackPage session={session} />;
     if (page === 'How It Works') return <HowItWorksPage go={go} />;
     if (page === 'List Your Rent')
       return <ListYourRentPage notify={notify} go={go} />;

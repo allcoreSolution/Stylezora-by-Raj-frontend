@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import AdmKpiCard from './AdmKpiCard';
+import BulkDeleteBar from './BulkDeleteBar';
 import {
   AlertTriangle,
   BarChart3,
@@ -93,6 +94,41 @@ export default function PortalExtraTabs({
   const [cpSearch, setCpSearch] = useState('');
   const [cpFilter, setCpFilter] = useState('All');
   const [cpViewMode, setCpViewMode] = useState('cards');
+
+  const [bulkSel, setBulkSel] = useState({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const getSel = (key) => bulkSel[key] || [];
+  const toggleSelId = (key, id) =>
+    setBulkSel((prev) => {
+      const cur = prev[key] || [];
+      return {
+        ...prev,
+        [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+      };
+    });
+  const toggleSelAll = (key, allIds) =>
+    setBulkSel((prev) => {
+      const cur = prev[key] || [];
+      const all = allIds.length > 0 && allIds.every((id) => cur.includes(id));
+      return { ...prev, [key]: all ? [] : [...allIds] };
+    });
+  const runBulkDelete = async (key, resource, setter, label) => {
+    const ids = getSel(key);
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} selected ${label}? This cannot be undone.`)) return;
+    setBulkBusy(true);
+    try {
+      const res = await call?.('/bulk-delete', 'POST', { resource, ids });
+      const delSet = new Set(res?.deletedIds || ids);
+      setter?.((prev) => (prev || []).filter((x) => !delSet.has(x.id)));
+      setBulkSel((prev) => ({ ...prev, [key]: [] }));
+      notify(`Deleted ${res?.deletedCount ?? delSet.size} ${label}.`);
+    } catch (err) {
+      notify(err?.message || `Could not bulk delete ${label}`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
   const [stlSearch, setStlSearch] = useState('');
   const [stlViewMode, setStlViewMode] = useState('cards');
   const [slipStl, setSlipStl] = useState(null);
@@ -285,10 +321,27 @@ export default function PortalExtraTabs({
               ))}
             </div>
           </div>
+          <BulkDeleteBar
+            totalCount={visibleVendors.length}
+            selectedIds={getSel('vendors')}
+            onToggleSelectAll={() => toggleSelAll('vendors', visibleVendors.map((v) => v.id))}
+            onClear={() => setBulkSel((prev) => ({ ...prev, vendors: [] }))}
+            onBulkDelete={() => runBulkDelete('vendors', 'vendors', setVendorsList, 'vendors')}
+            label="vendors"
+            busy={bulkBusy}
+          />
           <div className="adm-table-wrap">
             <table className="adm-table">
               <thead>
                 <tr>
+                  <th style={{ width: 32 }}>
+                    <input
+                      type="checkbox"
+                      className="sz-bulk-check"
+                      checked={visibleVendors.length > 0 && visibleVendors.every((v) => getSel('vendors').includes(v.id))}
+                      onChange={() => toggleSelAll('vendors', visibleVendors.map((v) => v.id))}
+                    />
+                  </th>
                   <th>Vendor ID</th>
                   <th>Boutique Name</th>
                   <th>City</th>
@@ -301,6 +354,14 @@ export default function PortalExtraTabs({
               <tbody>
                 {visibleVendors.map((v) => (
                   <tr key={v.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        className="sz-bulk-check"
+                        checked={getSel('vendors').includes(v.id)}
+                        onChange={() => toggleSelId('vendors', v.id)}
+                      />
+                    </td>
                     <td><strong>{v.id}</strong></td>
                     <td><strong>{v.name}</strong></td>
                     <td>{v.city}</td>
@@ -1009,10 +1070,28 @@ export default function PortalExtraTabs({
             }
 
             return (
+              <>
+              <BulkDeleteBar
+                totalCount={filteredCats.length}
+                selectedIds={getSel('categories')}
+                onToggleSelectAll={() => toggleSelAll('categories', filteredCats.map((c) => c.id))}
+                onClear={() => setBulkSel((prev) => ({ ...prev, categories: [] }))}
+                onBulkDelete={() => runBulkDelete('categories', 'categories', setCategoriesList, 'categories')}
+                label="categories"
+                busy={bulkBusy}
+              />
               <div className="adm-table-wrap">
                 <table className="adm-table">
                   <thead>
                     <tr>
+                      <th style={{ width: 32 }}>
+                        <input
+                          type="checkbox"
+                          className="sz-bulk-check"
+                          checked={filteredCats.length > 0 && filteredCats.every((c) => getSel('categories').includes(c.id))}
+                          onChange={() => toggleSelAll('categories', filteredCats.map((c) => c.id))}
+                        />
+                      </th>
                       <th>Category</th>
                       <th>Subtitle</th>
                       <th>Live Outfits</th>
@@ -1029,6 +1108,14 @@ export default function PortalExtraTabs({
                       const isEditing = editingCatId === c.id;
                       return (
                         <tr key={c.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              className="sz-bulk-check"
+                              checked={getSel('categories').includes(c.id)}
+                              onChange={() => toggleSelId('categories', c.id)}
+                            />
+                          </td>
                           <td>
                             {isEditing ? (
                               <input
@@ -1195,6 +1282,7 @@ export default function PortalExtraTabs({
                   </tbody>
                 </table>
               </div>
+              </>
             );
           })()}
         </div>
@@ -2145,10 +2233,28 @@ export default function PortalExtraTabs({
               ))}
             </div>
           ) : (
+            <>
+            <BulkDeleteBar
+              totalCount={filteredDmg.length}
+              selectedIds={getSel('damageReports')}
+              onToggleSelectAll={() => toggleSelAll('damageReports', filteredDmg.map((d) => d.id))}
+              onClear={() => setBulkSel((prev) => ({ ...prev, damageReports: [] }))}
+              onBulkDelete={() => runBulkDelete('damageReports', 'damageReports', setDamageList, 'damage reports')}
+              label="reports"
+              busy={bulkBusy}
+            />
             <div className="adm-table-wrap">
               <table className="adm-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 32 }}>
+                      <input
+                        type="checkbox"
+                        className="sz-bulk-check"
+                        checked={filteredDmg.length > 0 && filteredDmg.every((d) => getSel('damageReports').includes(d.id))}
+                        onChange={() => toggleSelAll('damageReports', filteredDmg.map((d) => d.id))}
+                      />
+                    </th>
                     <th>Report ID</th>
                     <th>Booking</th>
                     <th>Outfit</th>
@@ -2163,6 +2269,14 @@ export default function PortalExtraTabs({
                 <tbody>
                   {filteredDmg.map((d) => (
                     <tr key={d.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          className="sz-bulk-check"
+                          checked={getSel('damageReports').includes(d.id)}
+                          onChange={() => toggleSelId('damageReports', d.id)}
+                        />
+                      </td>
                       <td><strong>{d.id}</strong></td>
                       <td>{d.bookingId}</td>
                       <td>
@@ -2211,6 +2325,7 @@ export default function PortalExtraTabs({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       </div>
@@ -2807,10 +2922,28 @@ export default function PortalExtraTabs({
               ))}
             </div>
           ) : (
+            <>
+            <BulkDeleteBar
+              totalCount={filteredCoupons.length}
+              selectedIds={getSel('coupons')}
+              onToggleSelectAll={() => toggleSelAll('coupons', filteredCoupons.map((c) => c.id))}
+              onClear={() => setBulkSel((prev) => ({ ...prev, coupons: [] }))}
+              onBulkDelete={() => runBulkDelete('coupons', 'coupons', setCouponsList, 'coupons')}
+              label="coupons"
+              busy={bulkBusy}
+            />
             <div className="adm-table-wrap">
               <table className="adm-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 32 }}>
+                      <input
+                        type="checkbox"
+                        className="sz-bulk-check"
+                        checked={filteredCoupons.length > 0 && filteredCoupons.every((c) => getSel('coupons').includes(c.id))}
+                        onChange={() => toggleSelAll('coupons', filteredCoupons.map((c) => c.id))}
+                      />
+                    </th>
                     <th>Code</th>
                     <th>Discount</th>
                     <th>Min Order</th>
@@ -2822,6 +2955,14 @@ export default function PortalExtraTabs({
                 <tbody>
                   {filteredCoupons.map((c) => (
                     <tr key={c.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          className="sz-bulk-check"
+                          checked={getSel('coupons').includes(c.id)}
+                          onChange={() => toggleSelId('coupons', c.id)}
+                        />
+                      </td>
                       <td><strong>{c.code}</strong></td>
                       <td>{c.discount}</td>
                       <td>{rs(c.minOrder)}</td>
@@ -2860,6 +3001,7 @@ export default function PortalExtraTabs({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       </div>
@@ -2938,10 +3080,27 @@ export default function PortalExtraTabs({
           <div className="adm-panel-head">
             <h3>Storefront Banners &amp; CMS ({bannersList.length})</h3>
           </div>
+          <BulkDeleteBar
+            totalCount={bannersList.length}
+            selectedIds={getSel('banners')}
+            onToggleSelectAll={() => toggleSelAll('banners', bannersList.map((b) => b.id))}
+            onClear={() => setBulkSel((prev) => ({ ...prev, banners: [] }))}
+            onBulkDelete={() => runBulkDelete('banners', 'banners', setBannersList, 'banners')}
+            label="banners"
+            busy={bulkBusy}
+          />
           <div className="adm-table-wrap">
             <table className="adm-table">
               <thead>
                 <tr>
+                  <th style={{ width: 32 }}>
+                    <input
+                      type="checkbox"
+                      className="sz-bulk-check"
+                      checked={bannersList.length > 0 && bannersList.every((b) => getSel('banners').includes(b.id))}
+                      onChange={() => toggleSelAll('banners', bannersList.map((b) => b.id))}
+                    />
+                  </th>
                   <th>Banner Title</th>
                   <th>Placement Slot</th>
                   <th>CTA Label</th>
@@ -2952,6 +3111,14 @@ export default function PortalExtraTabs({
               <tbody>
                 {bannersList.map((b) => (
                   <tr key={b.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        className="sz-bulk-check"
+                        checked={getSel('banners').includes(b.id)}
+                        onChange={() => toggleSelId('banners', b.id)}
+                      />
+                    </td>
                     <td><strong>{b.title}</strong></td>
                     <td>{b.slot}</td>
                     <td>{b.cta}</td>
@@ -3284,10 +3451,26 @@ export default function PortalExtraTabs({
               ))}
             </div>
           </div>
+          <BulkDeleteBar
+            totalCount={filteredTkts.length}
+            selectedIds={getSel('tickets')}
+            onToggleSelectAll={() => toggleSelAll('tickets', filteredTkts.map((t) => t.id))}
+            onClear={() => setBulkSel((prev) => ({ ...prev, tickets: [] }))}
+            onBulkDelete={() => runBulkDelete('tickets', 'tickets', setTicketsList, 'tickets')}
+            label="tickets"
+            busy={bulkBusy}
+          />
           <div className="adm-tickets-stack">
             {filteredTkts.map((t) => (
               <div className="adm-ticket-item" key={t.id}>
                 <div className="adm-ticket-top">
+                  <input
+                    type="checkbox"
+                    className="sz-bulk-check"
+                    style={{ marginRight: 8 }}
+                    checked={getSel('tickets').includes(t.id)}
+                    onChange={() => toggleSelId('tickets', t.id)}
+                  />
                   <div>
                     <small>
                       {t.id} · {t.customer} · Priority: {t.priority}
