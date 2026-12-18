@@ -682,7 +682,7 @@ export default function ProductDetailPage({
               Size guide
             </button>
             <div className="sizes">
-              {selected.sizes.map((s) => (
+              {(Array.isArray(selected.sizes) && selected.sizes.length ? selected.sizes : ['Free Size']).map((s) => (
                 <button
                   type="button"
                   key={s}
@@ -928,7 +928,7 @@ export default function ProductDetailPage({
             <p className="eyebrow">SIMILAR &amp; COMPLEMENTARY</p>
             <h2>Related Products You’ll Love</h2>
             <p className="subheading">
-              Curated {selected.category.toLowerCase()} &amp; {selected.collection.toLowerCase()} picks styled to match this look.
+              Curated {(selected.category || 'designer').toLowerCase()} &amp; {(selected.collection || 'rental').toLowerCase()} picks styled to match this look.
             </p>
           </div>
           <button className="text-link" onClick={() => go('Shop All')}>
