@@ -4311,6 +4311,27 @@ html,body,.app,.app *,.portal-login,.portal-login *,.adm-shell,.adm-shell *{font
 .sz-tl-body strong{display:block;font-size:13px;color:#181411}
 .sz-tl-body p{margin:2px 0;font-size:12px;color:#52483e}
 .sz-tl-body small{font-size:11px;color:#7e7265}
+.sz-footer-pro{background:radial-gradient(circle at 18% 0%,#262018 0%,#141210 62%,#0f0d0b 100%)!important;border-top:1px solid rgba(217,183,125,.25)!important;padding:0 24px!important}
+.sz-footer-inner{max-width:1280px;margin:0 auto}
+.sz-footer-pro .footer-trust-strip{gap:16px;padding:28px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.sz-footer-pro .footer-trust-item{padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid rgba(217,183,125,.14)}
+.sz-footer-pro .footer-main{display:grid;grid-template-columns:1.35fr .8fr .85fr .85fr 1.25fr;gap:28px;padding:44px 0 36px;align-items:start}
+@media(max-width:1060px){.sz-footer-pro .footer-main{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.sz-footer-pro .footer-main{grid-template-columns:1fr}}
+.sz-footer-col h4{color:#e0be83;font-size:11px;letter-spacing:1.8px;text-transform:uppercase;margin:0 0 14px}
+.sz-footer-col button{display:block;background:none;border:0;padding:0;margin:10px 0;color:#cec4b6;font-size:13px;text-align:left;transition:color .18s,transform .18s}
+.sz-footer-col button:hover{color:#f4d8a1;transform:translateX(4px)}
+.sz-footer-news-card{background:linear-gradient(160deg,rgba(38,32,25,.96),rgba(24,20,16,.98));border:1px solid rgba(217,183,125,.28);border-top:2px solid #d9b77d;border-radius:18px;padding:22px;box-shadow:0 16px 36px rgba(0,0,0,.35)}
+.sz-footer-promo-tag{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(217,183,125,.14);color:#e5c384;font-size:10px;font-weight:700;letter-spacing:1.2px;margin-bottom:10px}
+.sz-footer-news-card h4{margin:0 0 8px;color:#fff;font-size:16px}
+.sz-footer-news-card p{margin:0 0 14px;font-size:12.5px;line-height:1.6;color:#bfb5a7}
+.sz-footer-news-card .footer-news-form{border-radius:999px;padding:4px 4px 4px 14px;border-color:rgba(217,183,125,.3);background:#15120f}
+.sz-footer-news-card .footer-news-form button{border-radius:999px;padding:9px 16px}
+.sz-footer-pro .footer-payments{margin-top:16px}
+.sz-footer-pro .footer-payments>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sz-footer-pro .footer-payments span{padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);font-size:11px;color:#ddd3c5}
+.sz-footer-pro .footer-bottom{border-top:1px solid rgba(255,255,255,.08);padding:20px 0 26px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.sz-footer-motto{color:#d9b77d;font-size:12px;letter-spacing:.6px}
 .sz-meganav-btn:hover{background:#fff!important;border-color:#e0cfa9!important;color:#171513!important;transform:translateY(-1px)}
 .sz-meganav-btn.active{background:#171513!important;border-color:#171513!important;color:#e5c48e!important;box-shadow:0 6px 16px rgba(23,21,19,.16)!important}
 .sz-meganav-cnt{display:none!important}
