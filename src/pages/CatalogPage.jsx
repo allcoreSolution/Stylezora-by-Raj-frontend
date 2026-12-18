@@ -1,9 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { Search, SlidersHorizontal, ArrowRight, X } from 'lucide-react';
-import { IMG, products, categories } from '../data/products';
+import { IMG, products } from '../data/products';
+import { getContextPills, matchesCategoryFilter } from '../utils/catalogFilter';
 
 export default function CatalogPage({
+  products: propProducts,
   category,
   setCategory,
   filters,
@@ -11,11 +13,16 @@ export default function CatalogPage({
   query,
   setQuery,
   priceCap,
+  maxPrice = 5000,
   setPriceCap,
   sizeFilter,
   setSizeFilter,
   colorFilter,
   setColorFilter,
+  occasionFilter = 'All',
+  setOccasionFilter,
+  conditionFilter = 'All',
+  setConditionFilter,
   sort,
   setSort,
   viewMode,
@@ -23,9 +30,130 @@ export default function CatalogPage({
   filtered,
   renderCard,
 }) {
+  const catalogProducts = propProducts?.length ? propProducts : products;
   const pageRef = useRef(null);
   const gridRef = useRef(null);
   const hasMounted = useRef(false);
+  const [heroTick, setHeroTick] = useState(0);
+
+  const heroPool = useMemo(() => {
+    const matched = catalogProducts.filter((p) => matchesCategoryFilter(p, category));
+    if (category && category !== 'All' && matched.length > 0) return matched;
+    const women = catalogProducts.filter((p) => matchesCategoryFilter(p, 'Women'));
+    const men = catalogProducts.filter((p) => matchesCategoryFilter(p, 'Men'));
+    const kids = catalogProducts.filter((p) => matchesCategoryFilter(p, 'Kids'));
+    const mixed = [];
+    const maxLen = Math.max(women.length, men.length, kids.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (men[i]) mixed.push(men[i]);
+      if (women[i]) mixed.push(women[i]);
+      if (kids[i]) mixed.push(kids[i]);
+    }
+    return mixed.length ? mixed : catalogProducts;
+  }, [catalogProducts, category]);
+
+  useEffect(() => {
+    setHeroTick(0);
+  }, [category]);
+
+  useEffect(() => {
+    if (heroPool.length <= 1) return undefined;
+    const timer = setInterval(() => {
+      setHeroTick((t) => (t + 1) % heroPool.length);
+    }, 2800);
+    return () => clearInterval(timer);
+  }, [heroPool.length]);
+
+  const heroSlides = useMemo(() => {
+    if (!heroPool.length) return [];
+    return [0, 1, 2].map((offset) => heroPool[(heroTick + offset) % heroPool.length]);
+  }, [heroPool, heroTick]);
+
+  const heroMeta = useMemo(() => {
+    const c = String(category || 'All');
+    if (c === 'Men' || c.startsWith('Men:') || ['Menswear', 'Shirts', 'Jeans'].includes(c)) {
+      return {
+        eyebrow: "MEN'S COLLECTION",
+        title: 'Tailored Menswear & Groom Looks',
+        desc: 'Ethnic Kurta Pajama, Sherwanis, Formal Tuxedos, Casual Shirts, Party & Winter Wear for Men.',
+      };
+    }
+    if (c === 'Women' || c.startsWith('Women:') || ['Lehengas', 'Sarees', 'Gowns', 'Anarkalis', 'Ladies'].includes(c)) {
+      return {
+        eyebrow: "WOMEN'S COLLECTION",
+        title: 'Designer Couture for Women',
+        desc: 'Banarasi Sarees, Bridal Lehengas, Anarkali Suits, Kurtis, Evening Gowns, Western & Maternity Wear.',
+      };
+    }
+    if (c === 'Boys' || c.startsWith('Boys:')) {
+      return {
+        eyebrow: "BOYS' COLLECTION",
+        title: 'Festive & Party Looks for Boys',
+        desc: 'Kurta Pajama, Boys Sherwanis, Formal Blazers, Party Suits, Traditional & Winter Wear.',
+      };
+    }
+    if (c === 'Girls' || c.startsWith('Girls:')) {
+      return {
+        eyebrow: "GIRLS' COLLECTION",
+        title: 'Ethnic & Princess Looks for Girls',
+        desc: 'Lehenga Choli, Anarkali, Ghagra Choli, Princess Gowns, Birthday Frocks & Party Dresses.',
+      };
+    }
+    if (c === 'Baby Boys' || c.startsWith('Baby Boys:')) {
+      return {
+        eyebrow: 'BABY BOYS (0–24M)',
+        title: 'Adorable Outfits for Baby Boys',
+        desc: 'Newborn Sets, Rompers, Baby Kurta Pajama, Mini Sherwanis & Birthday Suits.',
+      };
+    }
+    if (c === 'Baby Girls' || c.startsWith('Baby Girls:')) {
+      return {
+        eyebrow: 'BABY GIRLS (0–24M)',
+        title: 'Cute Couture for Baby Girls',
+        desc: 'Baby Frocks, Rompers, Mini Lehenga, Tutu Dresses & Princess Party Gowns.',
+      };
+    }
+    if (c === 'Footwear' || c.startsWith('Footwear:')) {
+      return {
+        eyebrow: 'COMPLETE FOOTWEAR COLLECTION',
+        title: 'Heels, Loafers, Juttis & Sneakers',
+        desc: "Men's Formal & Ethnic Mojaris, Women's Stilettos & Flats, Boys, Girls & Baby Footwear.",
+      };
+    }
+    if (c === 'Bags & Luggage' || c.startsWith('Bags & Luggage:')) {
+      return {
+        eyebrow: 'BAGS & LUGGAGE',
+        title: 'Clutches, Potlis, Handbags & Travel',
+        desc: 'Bridal Potli Bags, Evening Clutches, Designer Handbags, Messenger Bags & Travel Luggage.',
+      };
+    }
+    if (c === 'Jewellery' || c.startsWith('Jewellery:')) {
+      return {
+        eyebrow: 'JEWELLERY COLLECTION',
+        title: 'Bridal Kundan, Polki & Statement Sets',
+        desc: "Chokers, Rani Haar, Jhumkas, Maang Tikka, Bangles, Temple Jewellery & Men's Brooches.",
+      };
+    }
+    if (c === 'Fashion Accessories' || c.startsWith('Fashion Accessories:') || c === 'Watches') {
+      return {
+        eyebrow: 'FASHION ACCESSORIES',
+        title: 'Watches, Sunglasses, Belts & Stoles',
+        desc: "Luxury Watches, Designer Sunglasses, Silk Scarves, Turbans, Bow Ties & Hair Tiaras.",
+      };
+    }
+    if (c === 'Kids' || c.startsWith('Kids:')) {
+      return {
+        eyebrow: 'THE KIDS COLLECTION',
+        title: 'Festive & Party Looks for Kids',
+        desc: 'Comfortable bandhgala sets, festive kurtas, tulle princess gowns & sequin lehengas for kids.',
+      };
+    }
+    return {
+      eyebrow: 'STYLEZORA MASTER CATALOGUE',
+      title: 'Find Your Next Rental Look',
+      desc: 'Men, Women, Boys, Girls, Baby, Footwear, Bags, Jewellery & Accessories—ready for every occasion.',
+    };
+  }, [category]);
 
   useEffect(() => {
     const mm = gsap.matchMedia();
@@ -126,62 +254,115 @@ export default function CatalogPage({
 
   return (
     <div className="catalog-page" ref={pageRef}>
-      <div className="collection-hero catalog-hero-enhanced">
-        <div>
-          <p className="eyebrow">THE COLLECTION</p>
-          <h1>Find Your Next Look</h1>
-          <p>
-            Discover designer lehengas, sherwanis, sarees, and evening gowns—ready
-            for every celebration.
-          </p>
-          <button
-            className="btn-dark"
-            onClick={() =>
-              document
-                .getElementById('catalog')
-                ?.scrollIntoView({ behavior: 'smooth' })
-            }
-          >
-            Explore {products.length} looks <ArrowRight size={15} />
-          </button>
-        </div>
-        <div className="catalog-hero-collage">
-          <img
-            className="catalog-hero-tall"
-            src={IMG.hero}
-            alt="StyleZora rental collection"
-          />
-          <img src={IMG.lehenga} alt="Bridal Lehenga Edit" />
-          <img src={IMG.gown} alt="Evening Gown Edit" />
+      <div className="wrap" style={{ paddingTop: 18 }}>
+        <div className="catalog-hero-luxe">
+          <div className="catalog-hero-luxe-copy">
+            <span className="catalog-hero-pill">✦ {heroMeta.eyebrow}</span>
+            <h1>{heroMeta.title}</h1>
+            <p>{heroMeta.desc}</p>
+            <div className="catalog-hero-luxe-actions">
+              <button
+                className="btn-gold"
+                onClick={() =>
+                  document
+                    .getElementById('catalog')
+                    ?.scrollIntoView({ behavior: 'smooth' })
+                }
+              >
+                Explore {heroPool.length} Looks <ArrowRight size={15} />
+              </button>
+              <span className="catalog-hero-stat">
+                20% Advance · 20% Refundable Deposit
+              </span>
+            </div>
+          </div>
+
+          <div className="catalog-runway-strip">
+            {heroSlides.map((slide, idx) => (
+              <div
+                key={`${idx}-${slide.id}-${heroTick}`}
+                className="catalog-runway-card"
+              >
+                <img
+                  src={slide.image || IMG.hero}
+                  alt={slide.name}
+                />
+                <div className="catalog-runway-cap">
+                  <small>{slide.category}</small>
+                  <b>{slide.name}</b>
+                  <span>₹{Number(slide.price || 0).toLocaleString('en-IN')} / {slide.days || '3d'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="curated-perks-bar">
         <div className="wrap curated-perks-inner">
           <span>✦ {products.length} Curated Designer Looks</span>
-          <span>✦ ₹0 Security Deposit</span>
+          <span>✦ 20% Refundable Security Deposit</span>
           <span>✦ Flexible 3–7 Day Rentals</span>
           <span>✦ 48h Express Doorstep Delivery</span>
         </div>
       </div>
 
-      <div className="catalog-quick-pills wrap">
-        {['All', ...categories].map((c) => {
-          const count =
-            c === 'All'
-              ? products.length
-              : products.filter((p) => p.category === c).length;
+      {(() => {
+        const pills = getContextPills(category);
+        const hasVisualSubcats = pills.some((p) => Boolean(p.image));
+        if (hasVisualSubcats) {
           return (
-            <button
-              key={c}
-              className={category === c ? 'active' : ''}
-              onClick={() => setCategory(c)}
-            >
-              {c} <small>({count})</small>
-            </button>
+            <div className="wrap sz-subcat-visual-strip">
+              {pills.map((pill) => {
+                const count =
+                  pill.id === 'All'
+                    ? catalogProducts.length
+                    : catalogProducts.filter((p) => matchesCategoryFilter(p, pill.id)).length;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    className={`sz-subcat-vcard ${category === pill.id ? 'active' : ''}`}
+                    onClick={() => setCategory(pill.id)}
+                  >
+                    <div className="sz-subcat-vcard-img">
+                      <img
+                        src={pill.image || IMG.lehenga}
+                        alt={pill.label}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.src = IMG.lehenga;
+                        }}
+                      />
+                    </div>
+                    <span className="sz-subcat-vcard-name">{pill.label}</span>
+                    <span className="sz-subcat-vcard-count">{count} styles</span>
+                  </button>
+                );
+              })}
+            </div>
           );
-        })}
-      </div>
+        }
+        return (
+          <div className="catalog-quick-pills wrap">
+            {pills.map((pill) => {
+              const count =
+                pill.id === 'All'
+                  ? catalogProducts.length
+                  : catalogProducts.filter((p) => matchesCategoryFilter(p, pill.id)).length;
+              return (
+                <button
+                  key={pill.id}
+                  className={category === pill.id ? 'active' : ''}
+                  onClick={() => setCategory(pill.id)}
+                >
+                  {pill.label} <small>({count})</small>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       <div className="wrap catalog-layout sz-catalog-v2" id="catalog">
         <aside className="filters sz-filters-v2">
@@ -205,20 +386,23 @@ export default function CatalogPage({
             <input
               type="range"
               min="500"
-              max="5000"
+              max={maxPrice}
               step="100"
-              value={priceCap}
-              onChange={(e) => setPriceCap(Number(e.target.value))}
+              value={Math.min(priceCap, maxPrice)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setPriceCap(v >= maxPrice ? null : v);
+              }}
             />
             <div className="filter-chips" style={{ marginTop: 8 }}>
-              {[999, 1999, 2999, 5000].map((cap) => (
+              {[999, 1999, 2999, maxPrice].map((cap) => (
                 <button
                   key={cap}
                   type="button"
-                  className={priceCap === cap ? 'selected' : ''}
-                  onClick={() => setPriceCap(cap)}
+                  className={(cap >= maxPrice ? priceCap >= maxPrice : priceCap === cap) ? 'selected' : ''}
+                  onClick={() => setPriceCap(cap >= maxPrice ? null : cap)}
                 >
-                  {cap === 5000 ? 'All' : `≤ ₹${cap.toLocaleString('en-IN')}`}
+                  {cap >= maxPrice ? 'All' : `≤ ₹${cap.toLocaleString('en-IN')}`}
                 </button>
               ))}
             </div>
@@ -241,9 +425,41 @@ export default function CatalogPage({
           </div>
 
           <div>
+            <b>Occasion</b>
+            <div className="filter-chips">
+              {['All', 'Wedding', 'Party', 'Festive', 'Engagement', 'Reception'].map((occ) => (
+                <button
+                  key={occ}
+                  type="button"
+                  className={occasionFilter === occ ? 'selected' : ''}
+                  onClick={() => setOccasionFilter?.(occ)}
+                >
+                  {occ}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <b>Condition</b>
+            <div className="filter-chips">
+              {['All', 'New', 'Like New', 'Good'].map((cond) => (
+                <button
+                  key={cond}
+                  type="button"
+                  className={conditionFilter === cond ? 'selected' : ''}
+                  onClick={() => setConditionFilter?.(cond)}
+                >
+                  {cond}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
             <b>Rental Duration</b>
             <div className="filter-chips">
-              {['3 days', '4 days', '7 days'].map((d) => (
+              {['1 day', '2 days', '3 days', '5 days', '7 days', '15 days'].map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -266,7 +482,7 @@ export default function CatalogPage({
               onChange={(e) => setColorFilter(e.target.value)}
             >
               <option>All</option>
-              {[...new Set(products.map((p) => p.color))].map((c) => (
+              {[...new Set(catalogProducts.map((p) => p.color).filter(Boolean))].map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
@@ -365,10 +581,10 @@ export default function CatalogPage({
               onClick={() => setCategory('Lehengas')}
             >
               <small>01 · BRIDAL &amp; SANGEET</small>
-              <b>Zero Security Deposit</b>
+              <b>20% Refundable Deposit</b>
               <span>
                 Rent designer lehengas and sherwanis up to 70% off retail MRP
-                with zero deposit lock-in.
+                with a transparent 20% refundable security deposit.
               </span>
             </button>
             <button

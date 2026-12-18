@@ -70,20 +70,96 @@ export async function lookupPincode(pin) {
   if (clean.length !== 6) {
     throw new Error('Please enter a valid 6-digit PIN code.');
   }
-  const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
-  if (!res.ok) {
+
+  // 1) Fast, CORS-friendly Zippopotam India PIN API (Primary)
+  try {
+    const zRes = await fetch(`https://api.zippopotam.us/in/${clean}`);
+    if (zRes.ok) {
+      const zJson = await zRes.json();
+      const place = Array.isArray(zJson?.places) ? zJson.places[0] : null;
+      if (place) {
+        const area = place['place name'] || '';
+        const state = place.state || '';
+        const city = area || state;
+        return {
+          pin: clean,
+          city,
+          state,
+          area,
+          address: [area, state].filter(Boolean).join(', '),
+        };
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  // 2) Try India Post API with short timeout
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`, {
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json();
+      const entry = Array.isArray(json) ? json[0] : null;
+      if (entry && entry.Status === 'Success' && entry.PostOffice?.length) {
+        const po = entry.PostOffice[0];
+        const city = po.District || po.Block || po.Name || '';
+        const state = po.State || '';
+        const area = po.Name || '';
+        return {
+          pin: clean,
+          city,
+          state,
+          area,
+          address: [area, city, state].filter(Boolean).join(', '),
+        };
+      }
+    }
+  } catch {
+    // Fallback to OpenStreetMap Nominatim below
+  }
+
+  // 2) Reliable OpenStreetMap Nominatim fallback
+  const osmRes = await fetch(
+    `https://nominatim.openstreetmap.org/search?postalcode=${clean}&country=India&format=json&addressdetails=1`
+  );
+  if (!osmRes.ok) {
     throw new Error('Unable to verify PIN code right now.');
   }
-  const json = await res.json();
-  const entry = Array.isArray(json) ? json[0] : null;
-  if (!entry || entry.Status !== 'Success' || !entry.PostOffice?.length) {
+  const osmJson = await osmRes.json();
+  const hit = Array.isArray(osmJson) ? osmJson[0] : null;
+  if (!hit) {
     throw new Error(`No delivery area found for PIN ${clean}.`);
   }
-  const po = entry.PostOffice[0];
+  const addr = hit.address || {};
+  const city =
+    addr.city ||
+    addr.town ||
+    addr.village ||
+    addr.state_district ||
+    addr.county ||
+    addr.state ||
+    '';
+  const state = addr.state || '';
+  const area =
+    addr.suburb ||
+    addr.neighbourhood ||
+    addr.city_district ||
+    addr.locality ||
+    hit.name ||
+    '';
   return {
     pin: clean,
-    city: po.District || po.Block || po.Name || '',
-    state: po.State || '',
-    area: po.Name || '',
+    city,
+    state,
+    area,
+    address:
+      [area, city, state].filter(Boolean).join(', ') ||
+      hit.display_name?.split(',').slice(0, 3).join(', ') ||
+      '',
   };
 }

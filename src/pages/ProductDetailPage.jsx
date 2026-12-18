@@ -21,6 +21,10 @@ import {
   PackageCheck,
   LocateFixed,
   Zap,
+  Tag,
+  Share2,
+  Store,
+  Award,
 } from 'lucide-react';
 import { IMG, products } from '../data/products';
 import { apiRequest } from '../api/client';
@@ -220,7 +224,13 @@ export default function ProductDetailPage({
       ? Math.round(((selected.mrp - selected.price) / selected.mrp) * 100)
       : 0;
 
+  const [qty, setQty] = useState(1);
   const rentalDays = parseInt(rental, 10) || 3;
+  const unitPrice = Number(selected.price || 0);
+  const totalRent = unitPrice * qty;
+  const advanceNow = Math.round(totalRent * 0.2);
+  const remainingLater = Math.max(0, totalRent - advanceNow);
+  const depositTotal = Math.round(totalRent * 0.2);
   const todayIso = new Date().toISOString().split('T')[0];
   const [availInfo, setAvailInfo] = useState(null);
   const [calDays, setCalDays] = useState([]);
@@ -394,68 +404,130 @@ export default function ProductDetailPage({
       </nav>
 
       <div className="detail-layout">
-        {/* Multi-Image Interactive Gallery */}
-        <div className="detail-gallery">
-          <div className="detail-main-stage">
-            <img
-              ref={mainImgRef}
-              className="detail-main"
-              src={activeImage}
-              alt={selected.name}
-              onError={(e) => {
-                if (e.currentTarget.src !== IMG.hero)
-                  e.currentTarget.src = IMG.hero;
-              }}
-            />
-            <span className="detail-tag-pill">{selected.tag}</span>
-            {discountPct > 0 && (
-              <span className="detail-discount-pill">{discountPct}% OFF MRP</span>
-            )}
+        {/* Sticky Flipkart-Style Left Gallery + Dual Action Bar */}
+        <div className="detail-gallery fk-sticky-col">
+          <div className="fk-gallery-row">
             {galleryImages.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  className="detail-nav prev"
-                  aria-label="Previous image"
-                  onClick={() =>
-                    setActiveIdx(
-                      (i) => (i - 1 + galleryImages.length) % galleryImages.length
-                    )
-                  }
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="detail-nav next"
-                  aria-label="Next image"
-                  onClick={() =>
-                    setActiveIdx((i) => (i + 1) % galleryImages.length)
-                  }
-                >
-                  <ChevronRight size={16} />
-                </button>
-                <span className="detail-counter">
-                  0{activeIdx + 1} / 0{galleryImages.length}
-                </span>
-              </>
+              <div className="fk-vert-thumbs" aria-label="Product thumbnails">
+                {galleryImages.map((src, idx) => (
+                  <button
+                    type="button"
+                    key={idx}
+                    className={activeIdx === idx ? 'fk-thumb-item active' : 'fk-thumb-item'}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => setActiveIdx(idx)}
+                  >
+                    <img src={src} alt={`${selected.name} view ${idx + 1}`} />
+                  </button>
+                ))}
+              </div>
             )}
+
+            <div className="detail-main-stage pdp-gallery-stage-v2">
+              <img
+                ref={mainImgRef}
+                className="detail-main"
+                src={activeImage}
+                alt={selected.name}
+                onError={(e) => {
+                  if (e.currentTarget.src !== IMG.hero)
+                    e.currentTarget.src = IMG.hero;
+                }}
+              />
+              <div className="pdp-stage-top-bar">
+                <span className="detail-tag-pill">
+                  <Sparkles size={10} /> {selected.tag || 'Editor Pick'}
+                </span>
+                <div className="fk-stage-actions">
+                  <button
+                    type="button"
+                    className={`fk-circle-icon ${isSaved ? 'saved' : ''}`}
+                    aria-label="Toggle wishlist"
+                    onClick={() => toggleSave(selected.id)}
+                    title={isSaved ? 'Saved to wishlist' : 'Add to wishlist'}
+                  >
+                    <Heart size={16} fill={isSaved ? 'currentColor' : 'none'} />
+                  </button>
+                  <button
+                    type="button"
+                    className="fk-circle-icon"
+                    aria-label="Share product"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href);
+                      notify?.('Product link copied!');
+                    }}
+                    title="Copy product link"
+                  >
+                    <Share2 size={15} />
+                  </button>
+                </div>
+              </div>
+              {galleryImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="detail-nav prev"
+                    aria-label="Previous image"
+                    onClick={() =>
+                      setActiveIdx(
+                        (i) => (i - 1 + galleryImages.length) % galleryImages.length
+                      )
+                    }
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="detail-nav next"
+                    aria-label="Next image"
+                    onClick={() =>
+                      setActiveIdx((i) => (i + 1) % galleryImages.length)
+                    }
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </>
+              )}
+              <div className="pdp-stage-caption">
+                <div className="pdp-stage-caption-meta">
+                  <small>{selected.collection} · {selected.category}</small>
+                  <strong>{selected.name}</strong>
+                </div>
+                <div className="pdp-stage-caption-right">
+                  {discountPct > 0 && (
+                    <span className="detail-discount-pill">{discountPct}% OFF</span>
+                  )}
+                  <span className="detail-counter">
+                    0{activeIdx + 1} / 0{galleryImages.length}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="detail-thumbs">
-            {galleryImages.map((src, idx) => (
-              <button
-                type="button"
-                key={idx}
-                className={activeIdx === idx ? 'thumb-btn active' : 'thumb-btn'}
-                onClick={() => setActiveIdx(idx)}
-              >
-                <img src={src} alt={`${selected.name} view ${idx + 1}`} />
-              </button>
-            ))}
+          {/* Flipkart-Style Dual Action Buttons Under Image */}
+          <div className="fk-left-cta-bar">
+            <button
+              type="button"
+              className="fk-btn-bag"
+              disabled={availInfo && !availInfo.available}
+              onClick={() => addCart({ ...selected, qty })}
+            >
+              <ShoppingBag size={17} />
+              {availInfo && !availInfo.available ? 'DATES UNAVAILABLE' : 'ADD TO BAG'}
+            </button>
+            <button
+              type="button"
+              className="fk-btn-buy"
+              disabled={availInfo && !availInfo.available}
+              onClick={() => rentNow?.({ ...selected, qty })}
+            >
+              <Zap size={17} />
+              RENT NOW · ₹{advanceNow.toLocaleString('en-IN')}
+            </button>
           </div>
 
-          {/* Rich Left-Column Features (No Blank Space!) */}
+          {/* Rich Left-Column Highlights */}
           <div className="pdp-left-location-card">
             <div className="pdp-left-loc-head">
               <div>
@@ -489,27 +561,12 @@ export default function ProductDetailPage({
             </div>
             <div>
               <small>SECURITY DEPOSIT</small>
-              <b>₹0 (Zero Deposit)</b>
+              <b>₹{depositTotal.toLocaleString('en-IN')} (20% Refundable)</b>
             </div>
             <div>
               <small>CARE INCLUDED</small>
               <b>5-Stage Dry Clean</b>
             </div>
-          </div>
-
-          <div className="pdp-left-offers">
-            <small>AVAILABLE OFFERS &amp; PERKS</small>
-            <ul>
-              <li>
-                <b>STYLE20</b> — Flat 20% off your first celebration rental
-              </li>
-              <li>
-                <b>WEDDING20</b> — 20% off on Wedding &amp; Bridal looks
-              </li>
-              <li>
-                <b>0% Deposit</b> — No security deposit &amp; free pickup
-              </li>
-            </ul>
           </div>
         </div>
 
@@ -525,29 +582,96 @@ export default function ProductDetailPage({
           <h1>{selected.name}</h1>
 
           <div className="detail-rating-row">
-            <div className="rating">
-              <Star size={14} fill="currentColor" /> <b>{selected.rating}</b>{' '}
-              <span>({selected.reviews} verified rentals)</span>
+            <div className="fk-rating-group">
+              <span className="fk-rating-badge">
+                {selected.rating} <Star size={11} fill="currentColor" />
+              </span>
+              <span className="fk-rating-count">
+                {selected.reviews} Ratings &amp; Verified Rentals
+              </span>
+              <span className="fk-assured-badge">
+                <Award size={12} /> STYLEZORA ASSURED
+              </span>
             </div>
             <span className="zero-deposit-pill">
-              <CheckCircle2 size={12} /> Zero Security Deposit
+              <CheckCircle2 size={12} /> 20% Refundable Deposit (₹{depositTotal.toLocaleString('en-IN')})
             </span>
           </div>
 
           <div className="detail-price-box">
+            <span className="fk-special-price-tag">Special Rental Price</span>
             <div className="detail-price">
-              ₹{selected.price.toLocaleString('en-IN')}{' '}
-              <del>₹{selected.mrp.toLocaleString('en-IN')}</del>
+              ₹{totalRent.toLocaleString('en-IN')}{' '}
+              <del>₹{(selected.mrp * qty).toLocaleString('en-IN')}</del>
+              {discountPct > 0 && (
+                <span className="fk-off-pct">{discountPct}% off</span>
+              )}
               <small> / {rental} rental</small>
               {savings > 0 && (
                 <span className="detail-save-badge">
-                  Save ₹{savings.toLocaleString('en-IN')}
+                  Save ₹{(savings * qty).toLocaleString('en-IN')}
                 </span>
               )}
+            </div>
+            <div className="pdp-advance-strip">
+              <span>20% Advance to Book: <b>₹{advanceNow.toLocaleString('en-IN')}</b></span>
+              <span>Remaining 80%: <b>₹{remainingLater.toLocaleString('en-IN')}</b></span>
+              <span>Security Deposit (20%): <b>₹{depositTotal.toLocaleString('en-IN')}</b></span>
             </div>
             <p className="detail-tax-note">
               Includes 5-stage dry-cleaning, steaming &amp; free doorstep pickup.
             </p>
+          </div>
+
+          {/* Flipkart-Style Available Offers */}
+          <div className="fk-offers-box">
+            <strong className="fk-offers-title">Available offers</strong>
+            <ul className="fk-offers-list">
+              <li>
+                <Tag size={14} />
+                <span>
+                  <b>Coupon Offer:</b> Flat 20% off first rental with code{' '}
+                  <button
+                    type="button"
+                    className="fk-inline-copy"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('STYLE20');
+                      notify?.('Copied STYLE20 — 20% off your first rental!');
+                    }}
+                  >
+                    STYLE20 (Copy)
+                  </button>
+                </span>
+              </li>
+              <li>
+                <Tag size={14} />
+                <span>
+                  <b>Wedding Special:</b> 20% off Bridal &amp; Occasion looks with{' '}
+                  <button
+                    type="button"
+                    className="fk-inline-copy"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('WEDDING20');
+                      notify?.('Copied WEDDING20 — 20% off Wedding looks!');
+                    }}
+                  >
+                    WEDDING20 (Copy)
+                  </button>
+                </span>
+              </li>
+              <li>
+                <Tag size={14} />
+                <span>
+                  <b>Security Deposit:</b> 20% refundable deposit (₹{depositTotal.toLocaleString('en-IN')}) returned after inspection
+                </span>
+              </li>
+              <li>
+                <Tag size={14} />
+                <span>
+                  <b>Free Express Delivery:</b> Doorstep delivery &amp; return pickup included
+                </span>
+              </li>
+            </ul>
           </div>
 
           <p className="detail-desc">{selected.desc}</p>
@@ -694,25 +818,68 @@ export default function ProductDetailPage({
           <div className="detail-cta-stack">
             <div className="pdp-cta-row">
               <button
-                className="btn-dark rent-primary-cta"
-                onClick={() => addCart()}
+              className="btn-dark rent-primary-cta"
+                disabled={availInfo && !availInfo.available}
+                onClick={() => addCart({ ...selected, qty })}
               >
-                Add to Bag <ShoppingBag size={16} />
+                {availInfo && !availInfo.available ? 'Dates Unavailable' : 'Add to Bag'} <ShoppingBag size={16} />
               </button>
               <button
                 className="btn-gold rent-express-cta"
-                onClick={() => rentNow?.(selected)}
+                disabled={availInfo && !availInfo.available}
+                onClick={() => rentNow?.({ ...selected, qty })}
               >
-                <Zap size={16} /> Rent Now
+                <Zap size={16} /> Rent Now (20% Adv ₹{advanceNow.toLocaleString('en-IN')})
               </button>
             </div>
-            <button
-              className={`outline full ${isSaved ? 'saved-wish' : ''}`}
-              onClick={() => toggleSave(selected.id)}
-            >
-              <Heart size={16} fill={isSaved ? 'currentColor' : 'none'} />{' '}
-              {isSaved ? 'Saved to wishlist' : 'Add to wishlist'}
-            </button>
+            <div className="pdp-qty-wish-row">
+              <div className="pdp-qty-pill">
+                <span>Qty</span>
+                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
+                <b>{qty}</b>
+                <button type="button" onClick={() => setQty((q) => Math.min(5, q + 1))}>+</button>
+              </div>
+              <button
+                className={`outline ${isSaved ? 'saved-wish' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => toggleSave(selected.id)}
+              >
+                <Heart size={16} fill={isSaved ? 'currentColor' : 'none'} />{' '}
+                {isSaved ? 'Saved to wishlist' : 'Add to wishlist'}
+              </button>
+              <button
+                type="button"
+                className="outline"
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  notify?.('Product link copied!');
+                }}
+              >
+                Share
+              </button>
+            </div>
+          </div>
+
+          {/* Flipkart-Style Highlights & Seller Card */}
+          <div className="fk-highlights-seller">
+            <div className="fk-hl-col">
+              <small>HIGHLIGHTS</small>
+              <ul>
+                <li>Artisanal {selected.collection} craftsmanship in {selected.color}</li>
+                <li>Available sizes: {selected.sizes.join(', ')} with fit assurance</li>
+                <li>5-stage eco dry-cleaned &amp; steam-sanitised before dispatch</li>
+                <li>20% advance booking + 20% refundable security deposit</li>
+              </ul>
+            </div>
+            <div className="fk-seller-col">
+              <small>BOUTIQUE / SELLER</small>
+              <div className="fk-seller-name">
+                <Store size={15} />
+                <b>{selected.vendorName || 'StyleZora Verified Boutique'}</b>
+                <span className="fk-seller-badge">4.8 ★</span>
+              </div>
+              <p>7-Day Quality Guarantee · Free Return Pickup · GST Invoice Available</p>
+            </div>
           </div>
 
           <div className="detail-assurances">
@@ -808,30 +975,35 @@ export default function ProductDetailPage({
             <h2>What’s Included With This Rental</h2>
           </div>
         </div>
-        <div className="pdp-specs-grid">
-          <div className="pdp-spec-card">
-            <Sparkles size={18} />
-            <small>COLLECTION &amp; COLOUR</small>
+        {/* Flipkart-Style Specifications Table */}
+        <div className="fk-specs-table">
+          <div className="fk-specs-row">
+            <span>In The Box</span>
+            <b>1 Designer Outfit, Breathable Garment Bag, Matching Stole/Dupatta &amp; Return Tag</b>
+          </div>
+          <div className="fk-specs-row">
+            <span>Brand / Collection</span>
             <b>{selected.collection}</b>
-            <p>Finished in {selected.color} with artisanal detailing.</p>
           </div>
-          <div className="pdp-spec-card">
-            <Ruler size={18} />
-            <small>FIT &amp; SIZING</small>
-            <b>True to Size</b>
-            <p>Available in {selected.sizes.join(', ')} with easy fit support.</p>
+          <div className="fk-specs-row">
+            <span>Category</span>
+            <b>{selected.category}</b>
           </div>
-          <div className="pdp-spec-card">
-            <PackageCheck size={18} />
-            <small>BOX CONTENTS</small>
-            <b>Ready-to-Wear Kit</b>
-            <p>Breathable garment bag, matching dupatta/stole &amp; return tag.</p>
+          <div className="fk-specs-row">
+            <span>Colour</span>
+            <b>{selected.color}</b>
           </div>
-          <div className="pdp-spec-card">
-            <ShieldCheck size={18} />
-            <small>HYGIENE &amp; DEPOSIT</small>
-            <b>₹0 Security Deposit</b>
-            <p>5-stage eco dry-cleaned &amp; steam-sanitised before dispatch.</p>
+          <div className="fk-specs-row">
+            <span>Available Sizes</span>
+            <b>{selected.sizes.join(', ')}</b>
+          </div>
+          <div className="fk-specs-row">
+            <span>Security Deposit</span>
+            <b>20% Refundable (₹{depositTotal.toLocaleString('en-IN')}) — Refunded after return inspection</b>
+          </div>
+          <div className="fk-specs-row">
+            <span>Hygiene &amp; Care</span>
+            <b>5-Stage Eco Dry-Cleaned &amp; Steam-Sanitised before every dispatch</b>
           </div>
         </div>
       </section>
@@ -841,7 +1013,7 @@ export default function ProductDetailPage({
         <div className="section-heading">
           <div>
             <p className="eyebrow">VERIFIED RENTERS</p>
-            <h2>Reviews &amp; Fit Feedback</h2>
+            <h2>Ratings &amp; Reviews</h2>
             <p className="subheading">
               {selected.rating} ★ average across {selected.reviews} celebrations
               · 94% say it fits true to size
@@ -851,8 +1023,32 @@ export default function ProductDetailPage({
             className="outline"
             onClick={() => setReviewOpen((v) => !v)}
           >
-            {reviewOpen ? 'Close form' : 'Write a review'}
+            {reviewOpen ? 'Close form' : 'Rate Product'}
           </button>
+        </div>
+
+        <div className="fk-rating-overview">
+          <div className="fk-score-box">
+            <strong>{selected.rating} <span>★</span></strong>
+            <small>{selected.reviews} Ratings &amp; {reviews.length} Reviews</small>
+          </div>
+          <div className="fk-star-bars">
+            {[
+              { stars: '5 ★', pct: 76, tone: '#26a541' },
+              { stars: '4 ★', pct: 16, tone: '#26a541' },
+              { stars: '3 ★', pct: 5, tone: '#26a541' },
+              { stars: '2 ★', pct: 2, tone: '#ff9f00' },
+              { stars: '1 ★', pct: 1, tone: '#ff6161' },
+            ].map((row) => (
+              <div className="fk-star-bar-row" key={row.stars}>
+                <span>{row.stars}</span>
+                <div>
+                  <i style={{ width: `${row.pct}%`, background: row.tone }} />
+                </div>
+                <b>{row.pct}%</b>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="pdp-fit-bars">

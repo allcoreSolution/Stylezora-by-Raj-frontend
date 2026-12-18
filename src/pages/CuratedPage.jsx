@@ -364,13 +364,13 @@ export default function CuratedPage({
             <Layers size={14} /> {products.length} Curated Designer Looks
           </span>
           <span>
-            <ShieldCheck size={14} /> ₹0 Security Deposit
+            <ShieldCheck size={14} /> 20% Refundable Security Deposit
           </span>
           <span>
             <CalendarDays size={14} /> Flexible 3–7 Day Rentals
           </span>
           <span>
-            <Truck size={14} /> 48h Express Doorstep Delivery
+            <Truck size={14} /> 48 hrs+ Express Doorstep Delivery
           </span>
         </div>
       </div>

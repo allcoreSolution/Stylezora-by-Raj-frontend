@@ -147,6 +147,7 @@ export default function BagPage({
     0
   );
   const discount = appliedCoupon ? Math.round(bagSubtotal * 0.2) : 0;
+  const securityDeposit = Math.round(bagSubtotal * 0.2);
   const finalTotal = Math.max(0, bagSubtotal - discount);
   const totalSavings = Math.max(0, mrpTotal - finalTotal);
   const minDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -464,8 +465,8 @@ export default function BagPage({
               <b className="free-label">FREE</b>
             </p>
             <p>
-              <span>Security Deposit</span>
-              <b className="free-label">₹0</b>
+              <span>Security Deposit (20% Refundable)</span>
+              <b>₹{securityDeposit.toLocaleString('en-IN')}</b>
             </p>
           </div>
 

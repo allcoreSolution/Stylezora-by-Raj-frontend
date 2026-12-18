@@ -14,18 +14,25 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   History,
   Home,
   Image as ImageIcon,
   IndianRupee,
+  KeyRound,
   Landmark,
   Layers,
   LayoutGrid,
+  Lock,
   LogOut,
+  Mail,
+  MapPin,
   Menu,
   MessageSquare,
   Package,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -46,6 +53,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { IMG, products as fallbackProducts } from '../data/products';
+import { MASTER_CATEGORIES, PRODUCT_FILTERS_META } from '../data/masterCatalogue';
 import PortalExtraTabs from '../components/PortalExtraTabs';
 import UpiQrPaymentModal from '../components/UpiQrPaymentModal';
 import BookingReceiptModal from '../components/BookingReceiptModal';
@@ -155,6 +164,18 @@ export default function PortalPage({ portalMode = 'all' }) {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [portalShowcase, setPortalShowcase] = useState(() => fallbackProducts);
+  useEffect(() => {
+    apiRequest('/products')
+      .then((list) => {
+        if (Array.isArray(list) && list.length) setPortalShowcase(list);
+      })
+      .catch(() => {});
+  }, []);
+  const showcaseColA = portalShowcase.filter((_, i) => i % 3 === 0).slice(0, 6);
+  const showcaseColB = portalShowcase.filter((_, i) => i % 3 === 1).slice(0, 6);
+  const showcaseColC = portalShowcase.filter((_, i) => i % 3 === 2).slice(0, 6);
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [regForm, setRegForm] = useState({
     name: '',
@@ -334,8 +355,13 @@ export default function PortalPage({ portalMode = 'all' }) {
   const [prodViewMode, setProdViewMode] = useState('grid');
   const [prodForm, setProdForm] = useState({
     name: '',
-    category: 'Lehengas',
+    mainCategory: 'Women',
+    subcategory: 'Lehenga',
+    productType: 'Bridal Lehenga',
+    category: 'Lehenga',
     gender: 'Women',
+    ageGroup: 'Adults',
+    condition: 'New',
     occasion: 'Wedding',
     fabric: '',
     color: '',
@@ -1086,7 +1112,7 @@ export default function PortalPage({ portalMode = 'all' }) {
   }, [allBookings, allProducts, allReturns, allPartnerListings]);
 
   // -------------------------------------------------------------
-  // LOGIN SCREEN (Redesigned Luxury Split Control Center)
+  // LOGIN SCREEN (Unified with Customer AuthPage Motion Showcase UI)
   // -------------------------------------------------------------
   if (!session) {
     const portalHeading =
@@ -1108,47 +1134,85 @@ export default function PortalPage({ portalMode = 'all' }) {
         : 'OPERATIONS & PARTNER GATEWAY';
 
     return (
-      <div className="portal-login sz-portal-v2">
-        <div className="sz-portal-shell-card">
-          {/* Left Brand / Info Column */}
-          <div className="sz-portal-left">
-            <div>
-              <div className="portal-brand sz-portal-brand-v2">
-                STYLEZORA <span>✦</span>
-              </div>
-              <p className="sz-portal-kicker-v2">{portalBadge}</p>
-              <h2 className="sz-portal-left-title">
+      <div className="wrap page-wrap auth-v2-page" style={{ minHeight: '100vh', display: 'grid', alignItems: 'center' }}>
+        <div className="auth-shell">
+          {/* Left Motion Showcase: Same Live 3-Column Motion Grid as Customer Login */}
+          <div className="auth-motion-showcase">
+            <div className="auth-motion-head">
+              <span className="auth-prive-pill">
+                <Sparkles size={11} /> STYLEZORA · {portalBadge}
+              </span>
+              <h2>
                 Luxury Rental Operations, <em>Unified.</em>
               </h2>
-              <p className="sz-portal-left-desc">
-                Manage bookings, boutique inventory, doorstep dispatch, settlements,
-                and real-time analytics from one secure workspace.
-              </p>
+            </div>
 
-              <ul className="sz-portal-highlights">
+            <div className="auth-marquee-grid" aria-label="Live Rental Catalog">
+              <div className="auth-marquee-col up">
+                <div className="auth-marquee-track">
+                  {[...showcaseColA, ...showcaseColA].map((item, idx) => (
+                    <a
+                      key={`pa-${item.id}-${idx}`}
+                      href="/"
+                      className="auth-live-card"
+                      title={item.name}
+                    >
+                      <img src={item.image || IMG.hero} alt={item.name} />
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              <div className="auth-marquee-col down">
+                <div className="auth-marquee-track">
+                  {[...showcaseColB, ...showcaseColB].map((item, idx) => (
+                    <a
+                      key={`pb-${item.id}-${idx}`}
+                      href="/"
+                      className="auth-live-card"
+                      title={item.name}
+                    >
+                      <img src={item.image || IMG.hero} alt={item.name} />
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              <div className="auth-marquee-col up">
+                <div className="auth-marquee-track">
+                  {[...showcaseColC, ...showcaseColC].map((item, idx) => (
+                    <a
+                      key={`pc-${item.id}-${idx}`}
+                      href="/"
+                      className="auth-live-card"
+                      title={item.name}
+                    >
+                      <img src={item.image || IMG.hero} alt={item.name} />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="auth-motion-foot">
+              <ul className="auth-perks">
                 <li>
-                  <ShieldCheck size={15} /> Role-isolated Admin, Vendor &amp; Delivery access
+                  <CheckCircle2 size={14} /> Role-isolated Admin, Vendor &amp; Delivery access
                 </li>
                 <li>
-                  <Zap size={15} /> Live order status, bulk dispatch &amp; audit logs
-                </li>
-                <li>
-                  <TrendingUp size={15} /> Real-time catalog, stock &amp; revenue tracking
+                  <CheckCircle2 size={14} />{' '}
+                  <a href="/" style={{ color: '#e5c58e', textDecoration: 'none', fontWeight: 700 }}>
+                    ← Back to Storefront
+                  </a>
                 </li>
               </ul>
             </div>
-
-            <div className="sz-portal-links-foot">
-              <a href="/" className="sz-portal-home-link">
-                <ArrowLeft size={14} /> Back to Storefront
-              </a>
-            </div>
           </div>
 
-          {/* Right Sign-In / Register Form Column */}
-          <div className="sz-portal-right">
+          {/* Right Form Card: Same Customer Auth Card Styling */}
+          <div className="auth-card">
             {(portalMode === 'vendor' || portalMode === 'delivery') && (
-              <div className="sz-portal-auth-tabs" role="tablist">
+              <div className="auth-tabs" role="tablist">
                 <button
                   type="button"
                   role="tab"
@@ -1176,7 +1240,7 @@ export default function PortalPage({ portalMode = 'all' }) {
               </div>
             )}
 
-            <div className="sz-portal-right-head">
+            <div className="auth-head">
               <h1>
                 {authMode === 'register' && (portalMode === 'vendor' || portalMode === 'delivery')
                   ? portalMode === 'vendor'
@@ -1195,116 +1259,150 @@ export default function PortalPage({ portalMode = 'all' }) {
               </p>
             </div>
 
+            {msg && <p className="form-error" role="alert">{msg}</p>}
+
             {authMode === 'register' && (portalMode === 'vendor' || portalMode === 'delivery') ? (
-              <form className="sz-portal-form-v2" onSubmit={handlePartnerRegister}>
+              <form className="auth-form" onSubmit={handlePartnerRegister}>
                 <div className="sz-portal-2col">
                   <label>
-                    <span>Full Name *</span>
-                    <input
-                      required
-                      value={regForm.name}
-                      onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))}
-                      placeholder="e.g. Aarav Mehta"
-                    />
+                    Full Name *
+                    <div className="auth-input-wrap">
+                      <User size={15} />
+                      <input
+                        required
+                        value={regForm.name}
+                        onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder="e.g. Aarav Mehta"
+                      />
+                    </div>
                   </label>
                   <label>
-                    <span>{portalMode === 'vendor' ? 'Boutique / Brand Name *' : 'City / Zone *'}</span>
-                    <input
-                      required
-                      value={portalMode === 'vendor' ? regForm.businessName : regForm.city}
-                      onChange={(e) =>
-                        setRegForm((f) =>
-                          portalMode === 'vendor'
-                            ? { ...f, businessName: e.target.value }
-                            : { ...f, city: e.target.value }
-                        )
-                      }
-                      placeholder={portalMode === 'vendor' ? 'e.g. Royal Couture' : 'e.g. South Delhi'}
-                    />
+                    {portalMode === 'vendor' ? 'Boutique / Brand Name *' : 'City / Zone *'}
+                    <div className="auth-input-wrap">
+                      {portalMode === 'vendor' ? <Store size={15} /> : <MapPin size={15} />}
+                      <input
+                        required
+                        value={portalMode === 'vendor' ? regForm.businessName : regForm.city}
+                        onChange={(e) =>
+                          setRegForm((f) =>
+                            portalMode === 'vendor'
+                              ? { ...f, businessName: e.target.value }
+                              : { ...f, city: e.target.value }
+                          )
+                        }
+                        placeholder={portalMode === 'vendor' ? 'e.g. Royal Couture' : 'e.g. South Delhi'}
+                      />
+                    </div>
                   </label>
                 </div>
 
                 <div className="sz-portal-2col">
                   <label>
-                    <span>Email Address *</span>
-                    <input
-                      type="email"
-                      required
-                      value={regForm.email}
-                      onChange={(e) => setRegForm((f) => ({ ...f, email: e.target.value }))}
-                      placeholder="partner@domain.com"
-                    />
+                    Email Address *
+                    <div className="auth-input-wrap">
+                      <Mail size={15} />
+                      <input
+                        type="email"
+                        required
+                        value={regForm.email}
+                        onChange={(e) => setRegForm((f) => ({ ...f, email: e.target.value }))}
+                        placeholder="partner@domain.com"
+                      />
+                    </div>
                   </label>
                   <label>
-                    <span>Mobile Number *</span>
-                    <input
-                      required
-                      maxLength={10}
-                      inputMode="numeric"
-                      value={regForm.phone}
-                      onChange={(e) =>
-                        setRegForm((f) => ({
-                          ...f,
-                          phone: e.target.value.replace(/\D/g, '').slice(0, 10),
-                        }))
-                      }
-                      placeholder="10-digit mobile"
-                    />
+                    Mobile Number *
+                    <div className="auth-input-wrap">
+                      <Phone size={15} />
+                      <input
+                        required
+                        maxLength={10}
+                        inputMode="numeric"
+                        value={regForm.phone}
+                        onChange={(e) =>
+                          setRegForm((f) => ({
+                            ...f,
+                            phone: e.target.value.replace(/\D/g, '').slice(0, 10),
+                          }))
+                        }
+                        placeholder="10-digit mobile"
+                      />
+                    </div>
                   </label>
                 </div>
 
                 {portalMode === 'vendor' && (
                   <label>
-                    <span>City *</span>
-                    <input
-                      required
-                      value={regForm.city}
-                      onChange={(e) => setRegForm((f) => ({ ...f, city: e.target.value }))}
-                      placeholder="e.g. Mumbai, New Delhi, Jaipur"
-                    />
+                    City *
+                    <div className="auth-input-wrap">
+                      <MapPin size={15} />
+                      <input
+                        required
+                        value={regForm.city}
+                        onChange={(e) => setRegForm((f) => ({ ...f, city: e.target.value }))}
+                        placeholder="e.g. Mumbai, New Delhi, Jaipur"
+                      />
+                    </div>
                   </label>
                 )}
 
                 <div className="sz-portal-2col">
                   <label>
-                    <span>Password *</span>
-                    <input
-                      type="password"
-                      required
-                      value={regForm.password}
-                      onChange={(e) => setRegForm((f) => ({ ...f, password: e.target.value }))}
-                      placeholder="Min 6 characters"
-                    />
+                    Password *
+                    <div className="auth-input-wrap">
+                      <Lock size={15} />
+                      <input
+                        type={showPw ? 'text' : 'password'}
+                        required
+                        value={regForm.password}
+                        onChange={(e) => setRegForm((f) => ({ ...f, password: e.target.value }))}
+                        placeholder="Min 6 characters"
+                      />
+                      <button
+                        type="button"
+                        className="pw-toggle"
+                        aria-label="Toggle password visibility"
+                        onClick={() => setShowPw((v) => !v)}
+                      >
+                        {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
                   </label>
                   <label>
-                    <span>Confirm Password *</span>
-                    <input
-                      type="password"
-                      required
-                      value={regForm.confirmPassword}
-                      onChange={(e) => setRegForm((f) => ({ ...f, confirmPassword: e.target.value }))}
-                      placeholder="Re-enter password"
-                    />
+                    Confirm Password *
+                    <div className="auth-input-wrap">
+                      <Lock size={15} />
+                      <input
+                        type={showPw ? 'text' : 'password'}
+                        required
+                        value={regForm.confirmPassword}
+                        onChange={(e) => setRegForm((f) => ({ ...f, confirmPassword: e.target.value }))}
+                        placeholder="Re-enter password"
+                      />
+                    </div>
                   </label>
                 </div>
 
                 {partnerOtpSent && (
                   <label>
-                    <span>6-Digit Partner Verification OTP *</span>
+                    6-Digit Partner Verification OTP *
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <input
-                        required
-                        maxLength={6}
-                        inputMode="numeric"
-                        value={regForm.code}
-                        onChange={(e) =>
-                          setRegForm((f) => ({
-                            ...f,
-                            code: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }))
-                        }
-                        placeholder="Enter 6-digit OTP from email"
-                      />
+                      <div className="auth-input-wrap" style={{ flex: 1 }}>
+                        <KeyRound size={15} />
+                        <input
+                          required
+                          maxLength={6}
+                          inputMode="numeric"
+                          value={regForm.code}
+                          onChange={(e) =>
+                            setRegForm((f) => ({
+                              ...f,
+                              code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                            }))
+                          }
+                          placeholder="Enter 6-digit OTP from email"
+                        />
+                      </div>
                       <button
                         type="button"
                         className="adm-mini-btn"
@@ -1331,9 +1429,7 @@ export default function PortalPage({ portalMode = 'all' }) {
                   </label>
                 )}
 
-                {msg && <p className="portal-error" role="alert">{msg}</p>}
-
-                <button className="sz-portal-submit-v2" disabled={loading}>
+                <button className="btn-dark full auth-submit" disabled={loading}>
                   {loading
                     ? 'Creating Account...'
                     : portalMode === 'vendor'
@@ -1343,31 +1439,43 @@ export default function PortalPage({ portalMode = 'all' }) {
                 </button>
               </form>
             ) : (
-              <form className="sz-portal-form-v2" onSubmit={handleLogin}>
+              <form className="auth-form" onSubmit={handleLogin}>
                 <label>
-                  <span>Email Address</span>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter staff email"
-                  />
+                  Email Address *
+                  <div className="auth-input-wrap">
+                    <Mail size={15} />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Enter staff email"
+                    />
+                  </div>
                 </label>
                 <label>
-                  <span>Password</span>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password"
-                  />
+                  Password *
+                  <div className="auth-input-wrap">
+                    <Lock size={15} />
+                    <input
+                      type={showPw ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                    />
+                    <button
+                      type="button"
+                      className="pw-toggle"
+                      aria-label="Toggle password visibility"
+                      onClick={() => setShowPw((v) => !v)}
+                    >
+                      {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </label>
 
-                {msg && <p className="portal-error" role="alert">{msg}</p>}
-
-                <button className="sz-portal-submit-v2" disabled={loading}>
+                <button className="btn-dark full auth-submit" disabled={loading}>
                   {loading ? 'Authenticating...' : 'Sign In to Portal'}
                   <ArrowRight size={15} />
                 </button>
@@ -3397,6 +3505,41 @@ export default function PortalPage({ portalMode = 'all' }) {
                         </select>
                       )}
 
+                      {isAdmin && (b.status === 'PENDING_PAYMENT' || b.paymentStatus === 'PENDING_VERIFICATION' || b.utrNumber) && b.status === 'PENDING_PAYMENT' && (
+                        <button
+                          type="button"
+                          className="adm-mini-btn ok"
+                          style={{ width: '100%', justifyContent: 'center' }}
+                          onClick={async () => {
+                            const utr = b.utrNumber || window.prompt('Enter 12-digit UPI UTR / Transaction Ref to verify:', '');
+                            if (!utr || utr.trim().length < 6) {
+                              notify('Valid UPI UTR (min 6 chars) is required');
+                              return;
+                            }
+                            try {
+                              const res = await call('/payments/admin-verify-utr', 'POST', {
+                                orderId: b.latestOrderId || '',
+                                bookingId: b.id,
+                                utrRef: utr.trim(),
+                              });
+                              if (res?.booking) {
+                                setData((prev) => ({
+                                  ...prev,
+                                  bookings: (prev?.bookings || []).map((x) =>
+                                    x.id === res.booking.id ? res.booking : x
+                                  ),
+                                }));
+                              }
+                              notify(`UPI UTR ${utr.trim()} verified & booking ${b.id} confirmed!`);
+                            } catch (err) {
+                              notify(err?.message || 'Could not verify UPI UTR');
+                            }
+                          }}
+                        >
+                          ✓ Verify UPI UTR {b.utrNumber ? `(${b.utrNumber})` : '& Confirm'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         className="adm-mini-btn"
@@ -5182,32 +5325,105 @@ export default function PortalPage({ portalMode = 'all' }) {
                       </label>
 
                       <label>
-                        Category *
+                        Master Category *
                         <select
-                          value={prodForm.category}
-                          onChange={(e) =>
-                            setProdForm({ ...prodForm, category: e.target.value })
-                          }
+                          value={prodForm.mainCategory || prodForm.category || 'Women'}
+                          onChange={(e) => {
+                            const nextMain = e.target.value;
+                            const mc = MASTER_CATEGORIES.find((m) => m.name === nextMain);
+                            const firstSub = mc?.subcategories?.[0]?.name || nextMain;
+                            const firstType = mc?.subcategories?.[0]?.productTypes?.[0] || '';
+                            setProdForm({
+                              ...prodForm,
+                              mainCategory: nextMain,
+                              subcategory: firstSub,
+                              productType: firstType,
+                              category: firstSub,
+                              gender: mc?.gender || prodForm.gender,
+                              ageGroup: mc?.ageGroup || prodForm.ageGroup,
+                            });
+                          }}
                         >
-                          {Array.from(
-                            new Set([
-                              'Lehengas',
-                              'Menswear',
-                              'Gowns',
-                              'Sarees',
-                              'Anarkalis',
-                              'Kids',
-                              'Watches',
-                              'Footwear',
-                              'Accessories',
-                              'Jewellery',
-                              ...(categoriesList || []).map((c) => c.name),
-                            ])
-                          ).map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
+                          {(
+                            (categoriesList?.length ? categoriesList : MASTER_CATEGORIES).filter(
+                              (c) => c.active !== false
+                            )
+                          ).map((mc) => (
+                            <option key={mc.id || mc.name} value={mc.name}>
+                              {mc.name}
                             </option>
                           ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Subcategory *
+                        <select
+                          value={prodForm.subcategory || ''}
+                          onChange={(e) => {
+                            const nextSub = e.target.value;
+                            const sourceCats = categoriesList?.length ? categoriesList : MASTER_CATEGORIES;
+                            const mc = sourceCats.find(
+                              (m) => m.name === (prodForm.mainCategory || 'Women')
+                            );
+                            const subObj = mc?.subcategories?.find((s) => s.name === nextSub);
+                            setProdForm({
+                              ...prodForm,
+                              subcategory: nextSub,
+                              category: nextSub || prodForm.mainCategory,
+                              productType: subObj?.productTypes?.[0] || '',
+                            });
+                          }}
+                        >
+                          {(
+                            (categoriesList?.length ? categoriesList : MASTER_CATEGORIES).find(
+                              (m) => m.name === (prodForm.mainCategory || 'Women')
+                            )?.subcategories || []
+                          ).map((sub) => (
+                            <option key={sub.name} value={sub.name}>
+                              {sub.name}{sub.rentalRule === 'sealed_addon' ? ' (Sealed Add-on Only)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Product Type
+                        <select
+                          value={prodForm.productType || ''}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, productType: e.target.value })
+                          }
+                        >
+                          <option value="">Select Product Type</option>
+                          {(
+                            MASTER_CATEGORIES.find(
+                              (m) => m.name === (prodForm.mainCategory || 'Women')
+                            )?.subcategories?.find((s) => s.name === prodForm.subcategory)
+                              ?.productTypes || []
+                          ).map((pt) => (
+                            <option key={pt} value={pt}>
+                              {pt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Condition *
+                        <select
+                          value={prodForm.condition || 'New'}
+                          onChange={(e) =>
+                            setProdForm({ ...prodForm, condition: e.target.value })
+                          }
+                        >
+                          {PRODUCT_FILTERS_META.conditions
+                            .filter((c) => c !== 'All')
+                            .map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
                         </select>
                       </label>
 

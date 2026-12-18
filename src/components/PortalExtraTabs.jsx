@@ -319,53 +319,72 @@ export default function PortalExtraTabs({
                         {v.status}
                       </span>
                     </td>
-                    <td className="adm-inline-actions">
-                      {v.status !== 'Approved' && (
-                        <button
-                          className="adm-mini-btn ok"
-                          onClick={async () => {
+                    <td>
+                      <select
+                        className="adm-status-select"
+                        defaultValue=""
+                        onChange={async (e) => {
+                          const action = e.target.value;
+                          e.target.value = '';
+                          if (!action) return;
+                          if (action === 'edit') {
+                            const nextName = window.prompt('Edit Boutique Name:', v.name);
+                            if (nextName === null) return;
+                            const nextCity = window.prompt('Edit City:', v.city || '');
+                            if (nextCity === null) return;
+                            const cleanName = nextName.trim() || v.name;
+                            const cleanCity = nextCity.trim() || v.city;
                             setVendorsList((prev) =>
                               prev.map((x) =>
-                                x.id === v.id ? { ...x, status: 'Approved' } : x
+                                x.id === v.id ? { ...x, name: cleanName, city: cleanCity } : x
                               )
                             );
                             try {
-                              await call?.(`/vendors/${v.id}`, 'PATCH', { status: 'Approved' });
-                              notify(`${v.name} approved!`);
+                              await call?.(`/vendors/${v.id}`, 'PATCH', { name: cleanName, city: cleanCity });
+                              notify(`${cleanName} updated!`);
                             } catch {
-                              notify(`${v.name} approved locally!`);
+                              notify(`${cleanName} updated locally!`);
                             }
-                          }}
-                        >
-                          Approve
-                        </button>
-                      )}
-                      {v.status !== 'Suspended' && (
-                        <button
-                          className="adm-mini-btn warn"
-                          onClick={async () => {
+                            return;
+                          }
+                          if (action === 'approve' || action === 'suspend') {
+                            const nextStatus = action === 'approve' ? 'Approved' : 'Suspended';
                             setVendorsList((prev) =>
                               prev.map((x) =>
-                                x.id === v.id ? { ...x, status: 'Suspended' } : x
+                                x.id === v.id ? { ...x, status: nextStatus } : x
                               )
                             );
                             try {
-                              await call?.(`/vendors/${v.id}`, 'PATCH', { status: 'Suspended' });
-                              notify(`${v.name} suspended.`);
+                              await call?.(`/vendors/${v.id}`, 'PATCH', { status: nextStatus });
+                              notify(`${v.name} ${nextStatus.toLowerCase()}!`);
                             } catch {
-                              notify(`${v.name} suspended locally.`);
+                              notify(`${v.name} ${nextStatus.toLowerCase()} locally!`);
                             }
-                          }}
-                        >
-                          Suspend
-                        </button>
-                      )}
-                      <button
-                        className="adm-mini-btn"
-                        onClick={() => setTab?.('Products')}
+                            return;
+                          }
+                          if (action === 'catalog') {
+                            setTab?.('Products');
+                            return;
+                          }
+                          if (action === 'delete') {
+                            if (!window.confirm(`Remove vendor ${v.name}?`)) return;
+                            setVendorsList((prev) => prev.filter((x) => x.id !== v.id));
+                            try {
+                              await call?.(`/vendors/${v.id}`, 'DELETE');
+                              notify(`${v.name} removed.`);
+                            } catch {
+                              notify(`${v.name} removed locally.`);
+                            }
+                          }
+                        }}
                       >
-                        Catalog
-                      </button>
+                        <option value="" disabled>Actions ▾</option>
+                        <option value="edit">✏️ Edit Vendor</option>
+                        {v.status !== 'Approved' && <option value="approve">✓ Approve / Activate</option>}
+                        {v.status !== 'Suspended' && <option value="suspend">⏸ Suspend Vendor</option>}
+                        <option value="catalog">👗 View Outfits</option>
+                        <option value="delete">🗑 Delete Vendor</option>
+                      </select>
                     </td>
                   </tr>
                 ))}
@@ -1260,6 +1279,69 @@ export default function PortalExtraTabs({
           <AdmKpiCard idx={10} icon={AlertTriangle} tone="rose" label="Refunded" value={refundedTxns.length} trend="Cancelled / returned" />
           <AdmKpiCard idx={11} icon={Tag} tone="blue" label="UPI / Online Orders" value={upiCount} trend="Instant settlement" />
         </div>
+
+        {allBookings.filter((b) => b.status === 'PENDING_PAYMENT' || b.paymentStatus === 'PENDING_VERIFICATION').length > 0 && (
+          <div className="adm-panel-card">
+            <div className="adm-panel-head">
+              <div>
+                <h3 style={{ margin: 0 }}>Pending UPI / Payment Verifications</h3>
+                <small className="adm-card-sub">Verify submitted UPI UTR references to confirm bookings</small>
+              </div>
+            </div>
+            <div className="adm-table-wrap">
+              <table className="adm-table">
+                <thead>
+                  <tr>
+                    <th>Booking ID</th>
+                    <th>Customer</th>
+                    <th>Method</th>
+                    <th>Amount</th>
+                    <th>Submitted UTR</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allBookings
+                    .filter((b) => b.status === 'PENDING_PAYMENT' || b.paymentStatus === 'PENDING_VERIFICATION')
+                    .map((b) => (
+                      <tr key={b.id}>
+                        <td><strong>{b.id}</strong></td>
+                        <td>{b.customer?.name || 'Customer'}</td>
+                        <td>{b.paymentMethod || 'UPI / QR'}</td>
+                        <td><b>{rs(b.pricing?.grandTotal || b.total || 0)}</b></td>
+                        <td><code>{b.utrNumber || 'Not submitted yet'}</code></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="adm-mini-btn ok"
+                            onClick={async () => {
+                              const utr = b.utrNumber || window.prompt(`Enter UPI UTR / Ref for ${b.id}:`, '');
+                              if (!utr || utr.trim().length < 6) {
+                                notify('Valid UPI UTR (min 6 chars) is required');
+                                return;
+                              }
+                              try {
+                                await call?.('/payments/admin-verify-utr', 'POST', {
+                                  orderId: b.latestOrderId || '',
+                                  bookingId: b.id,
+                                  utrRef: utr.trim(),
+                                });
+                                notify(`UPI UTR ${utr.trim()} verified & booking ${b.id} confirmed!`);
+                              } catch (err) {
+                                notify(err?.message || 'Could not verify UPI UTR');
+                              }
+                            }}
+                          >
+                            ✓ Verify UPI UTR
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         <div className="adm-panel-card">
           <div className="adm-panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>

@@ -94,10 +94,10 @@ const TRENDING_TABS = [
 
 const MARQUEE_ITEMS = [
   'FREE DOORSTEP DELIVERY',
-  '48H EXPRESS STYLING',
+  '48 HRS+ EXPRESS STYLING',
   'PROFESSIONALLY DRY-CLEANED & STEAMED',
   'FLEXIBLE 3–7 DAY RENTALS',
-  'ZERO SECURITY DEPOSIT',
+  '20% REFUNDABLE SECURITY DEPOSIT',
   'DESIGNER LABELS AT 70% LESS',
 ];
 
@@ -242,7 +242,7 @@ const COMMUNITY_SPOTTED = [
   { img: IMG.sherwani, tag: '@aarav.sharma', label: 'Baraat Edit · New Delhi', productId: 2 },
   { img: IMG.saree, tag: '@diya.mehta', label: 'Festive Puja · Jaipur', productId: 5 },
   { img: IMG.hero, tag: '@riya.verma', label: 'Bridal Trousseau · Udaipur', productId: 9 },
-  { img: IMG.cocktail, tag: '@kabir.malhotra', label: 'After-Hours · Goa', productId: 8 },
+  { img: IMG.tuxedo, tag: '@kabir.malhotra', label: 'After-Hours · Goa', productId: 8 },
 ];
 
 const TESTIMONIALS = [
@@ -357,7 +357,6 @@ export default function HomePage({
   const [showAllForYou, setShowAllForYou] = useState(false);
   const [colMotionPaused, setColMotionPaused] = useState(false);
   const [promoCopied, setPromoCopied] = useState(false);
-  const [activeMega, setActiveMega] = useState(null);
   const [quickView, setQuickView] = useState(null);
   const [qvSize, setQvSize] = useState('M');
   const [qvRental, setQvRental] = useState('3 days');
@@ -846,115 +845,6 @@ export default function HomePage({
 
   return (
     <div className="home-page" ref={pageRef}>
-      {/* Full Catalog Mega-Nav Bar (Men, Women, Kids, Watches & Accessories, Ethnic...) */}
-      <div
-        className="sz-meganav-wrap"
-        onMouseLeave={() => setActiveMega(null)}
-      >
-        <div className="sz-meganav-bar">
-          {MEGA_CATALOG_MENU.map((m) => {
-            const count =
-              m.id === 'All'
-                ? products.length
-                : products.filter((p) => m.cats.includes(p.category)).length;
-            const isOpen = activeMega?.id === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                className={`sz-meganav-btn ${isOpen ? 'active' : ''}`}
-                onMouseEnter={() => setActiveMega(m)}
-                onClick={() => {
-                  if (m.id === 'All') {
-                    setCategory('All');
-                    go('Shop All');
-                  } else if (m.cats.length === 1) {
-                    setCategory(m.cats[0]);
-                    go('Shop All');
-                  } else {
-                    setActiveMega(isOpen ? null : m);
-                  }
-                }}
-              >
-                <span>{m.label}</span>
-                <small className="sz-meganav-cnt">{count}</small>
-                {m.cats.length > 0 && <ChevronDown size={13} />}
-              </button>
-            );
-          })}
-        </div>
-
-        {activeMega && (
-          <div className="sz-mega-panel">
-            <div className="sz-mega-inner">
-              <div className="sz-mega-left">
-                <span className="eyebrow">✦ {activeMega.label.toUpperCase()} CATALOG</span>
-                <h3>{activeMega.label}</h3>
-                <p>{activeMega.desc}</p>
-                <div className="sz-mega-cats">
-                  {(activeMega.cats.length ? activeMega.cats : categories).map((catName) => {
-                    const cnt = products.filter((p) => p.category === catName).length;
-                    return (
-                      <button
-                        key={catName}
-                        type="button"
-                        className="sz-mega-cat-chip"
-                        onClick={() => {
-                          setActiveMega(null);
-                          setCategory(catName);
-                          go('Shop All');
-                        }}
-                      >
-                        <span>{catName}</span>
-                        <b>{cnt}</b>
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  className="sz-mega-all-btn"
-                  onClick={() => {
-                    const targetCat = activeMega.cats[0] || 'All';
-                    setActiveMega(null);
-                    setCategory(targetCat);
-                    go('Shop All');
-                  }}
-                >
-                  Explore All {activeMega.label} <ArrowRight size={14} />
-                </button>
-              </div>
-
-              <div className="sz-mega-right">
-                {(activeMega.id === 'All'
-                  ? products
-                  : products.filter((p) => activeMega.cats.includes(p.category))
-                )
-                  .slice(0, 4)
-                  .map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="sz-mega-prod"
-                      onClick={() => {
-                        setActiveMega(null);
-                        onSelect(item);
-                      }}
-                    >
-                      <img src={item.image} alt={item.name} />
-                      <div>
-                        <small>{item.category}</small>
-                        <strong>{item.name}</strong>
-                        <b>₹{item.price.toLocaleString('en-IN')} / {item.days || '3d'}</b>
-                      </div>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Hero */}
       <section className="hero wrap home-hero sz-hero-v2">
         <div className="hero-copy hero-stagger sz-hero-copy-v2">
@@ -977,11 +867,11 @@ export default function HomePage({
               <span>Designer Looks</span>
             </div>
             <div className="sz-hero-stat">
-              <strong>₹0</strong>
+              <strong>20%</strong>
               <span>Security Deposit</span>
             </div>
             <div className="sz-hero-stat">
-              <strong>48h</strong>
+              <strong>48 hrs+</strong>
               <span>Express Delivery</span>
             </div>
           </div>

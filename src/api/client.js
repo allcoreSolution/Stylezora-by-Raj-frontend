@@ -1,4 +1,13 @@
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+function resolveApiUrl() {
+  const raw = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (raw) return raw.endsWith('/api') ? raw : `${raw}/api`;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
+    return 'https://stylezora-by-raj-backend.onrender.com/api';
+  }
+  return 'http://localhost:5000/api';
+}
+
+export const API_URL = resolveApiUrl();
 
 export async function apiRequest(path, { method = 'GET', body, token, onUnauthorized } = {}) {
   const headers = { 'Content-Type': 'application/json' };

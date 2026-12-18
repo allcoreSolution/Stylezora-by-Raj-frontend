@@ -20,6 +20,7 @@ import {
   Truck,
 } from 'lucide-react';
 import PageTitle from '../components/PageTitle';
+import { apiRequest } from '../api/client';
 
 const INFO_CONTENT = {
   'How It Works': [
@@ -260,92 +261,147 @@ export default function InfoPage({ page, bookings, go, notify }) {
   }, [faqCat, faqQuery]);
 
   if (page === 'Booking Confirmation') {
+    const isPendingPayment = latestBooking?.status === 'PENDING_PAYMENT';
+    const pricing = latestBooking?.pricing || {};
+    const subtotalVal = Number(pricing.rentalSubtotal ?? latestBooking?.total ?? 0);
+    const discountVal = Number(pricing.discountAmount ?? 0);
+    const deliveryVal = Number(pricing.deliveryFee ?? 0);
+    const advVal = Number(
+      latestBooking?.paymentSummary?.advanceAmountPaid ??
+        pricing.advanceAmount ??
+        Math.round(subtotalVal * 0.2)
+    );
+    const remVal = Number(
+      latestBooking?.paymentSummary?.remainingAmountPaid ??
+        pricing.remainingAmount ??
+        Math.max(0, subtotalVal - advVal)
+    );
+    const depVal = Number(pricing.securityDeposit ?? Math.round(subtotalVal * 0.2));
+    const isFullPaid = latestBooking?.paymentSummary?.remainingStatus === 'Paid';
+
     return (
-      <div className="wrap page-wrap">
-        <div className="success-mark">
-          <Check size={35} />
+      <div className="wrap page-wrap sz-confirm-v2">
+        <div className={`sz-confirm-hero ${isPendingPayment ? 'pending' : 'confirmed'}`}>
+          <div className={`sz-confirm-icon ${isPendingPayment ? 'pending' : ''}`}>
+            {isPendingPayment ? <Clock size={30} /> : <Check size={30} />}
+          </div>
+          <p className="eyebrow">
+            {isPendingPayment ? 'AWAITING PAYMENT VERIFICATION' : 'BOOKING CONFIRMED'}
+          </p>
+          <h1>
+            {isPendingPayment
+              ? 'Payment Verification Pending'
+              : 'Your StyleZora Booking is Confirmed!'}
+          </h1>
+          <p className="sz-confirm-sub">
+            {latestBooking
+              ? isPendingPayment
+                ? `Booking ${latestBooking.id} is saved as PENDING_PAYMENT. Complete payment verification to confirm your rental dates.`
+                : `Thank you, ${latestBooking.customer?.name || 'Valued Renter'}. Your designer look is reserved and our boutique has been notified.`
+              : 'Your booking details will appear here once placed.'}
+          </p>
+          {latestBooking && (
+            <div className="sz-confirm-badges">
+              <span>Booking ID: <b>{latestBooking.id}</b></span>
+              <span>Status: <b>{latestBooking.status}</b></span>
+              <span>Payment: <b>{latestBooking.paymentStatus || (isPendingPayment ? 'INITIATED' : 'PAID')}</b></span>
+              <span>Method: <b>{latestBooking.paymentMethod}</b></span>
+            </div>
+          )}
         </div>
-        <PageTitle
-          eyebrow="BOOKING RECEIVED"
-          title="Your booking is confirmed!"
-          desc={
-            latestBooking
-              ? 'Thank you, ' +
-                latestBooking.customer.name +
-                '. Your StyleZora look is one step closer.'
-              : 'Thank you for choosing StyleZora. Your booking details will appear here.'
-          }
-        />
+
         {latestBooking && (
-          <div className="confirmation-card">
-            <div className="confirmation-top">
-              <span>BOOKING REFERENCE</span>
-              <strong>{latestBooking.id}</strong>
-              <small className="booking-status">{latestBooking.status}</small>
-            </div>
-            <div className="confirmation-columns">
-              <div>
-                <small>DELIVERY TO</small>
-                <b>{latestBooking.customer.name}</b>
+          <div className="sz-confirm-grid">
+            <div className="sz-confirm-card">
+              <div className="sz-confirm-card-head">
+                <Truck size={16} />
+                <h3>Delivery &amp; Rental Schedule</h3>
+              </div>
+              <div className="sz-confirm-info-list">
+                <p><span>Recipient</span><b>{latestBooking.customer?.name}</b></p>
+                <p><span>Contact</span><b>{latestBooking.customer?.phone} · {latestBooking.customer?.email}</b></p>
                 <p>
-                  {latestBooking.customer.address}, {latestBooking.customer.city},{' '}
-                  {latestBooking.customer.state} — {latestBooking.customer.pin}
+                  <span>Address</span>
+                  <b>
+                    {latestBooking.customer?.address}, {latestBooking.customer?.city},{' '}
+                    {latestBooking.customer?.state} — {latestBooking.customer?.pin}
+                  </b>
                 </p>
+                {latestBooking.deliverySlot && (
+                  <p><span>Preferred Slot</span><b>{latestBooking.deliverySlot}</b></p>
+                )}
                 <p>
-                  {latestBooking.customer.phone} · {latestBooking.customer.email}
+                  <span>Booked On</span>
+                  <b>{new Date(latestBooking.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</b>
                 </p>
               </div>
-              <div>
-                <small>PAYMENT BREAKDOWN</small>
-                <b>{latestBooking.paymentMethod}</b>
-                <p>
-                  20% Advance Paid: ₹
-                  {(latestBooking.paymentSummary?.advanceAmount ?? Math.round((latestBooking.total || 0) * 0.2)).toLocaleString('en-IN')}
-                  {' · '}Remaining 80%: ₹
-                  {(latestBooking.paymentSummary?.remainingAmount ?? Math.max(0, (latestBooking.total || 0) - Math.round((latestBooking.total || 0) * 0.2))).toLocaleString('en-IN')}
-                </p>
-                <p>
-                  Security Deposit: ₹{(latestBooking.paymentSummary?.securityDeposit || 0).toLocaleString('en-IN')}
-                </p>
-                <small>BOOKING DATE</small>
-                <b>
-                  {new Date(latestBooking.createdAt).toLocaleDateString('en-IN')}
-                </b>
-              </div>
             </div>
-            <div className="confirmation-products">
-              <h3>YOUR RENTAL ITEMS</h3>
-              {latestBooking.items.map((item, i) => (
-                <div key={item.cartId || item.id || i}>
-                  <img src={item.image} alt={item.name} />
-                  <span>
-                    <b>{item.name}</b>
-                    <small>
-                      Size {item.size || 'M'} · {item.rental || '3 days'} ·
-                      Delivery {item.startDate || 'To be confirmed'}
-                    </small>
-                  </span>
-                  <strong>
-                    ₹{(item.price * (item.qty || 1)).toLocaleString('en-IN')}
-                  </strong>
+
+            <div className="sz-confirm-card">
+              <div className="sz-confirm-card-head">
+                <ShieldCheck size={16} />
+                <h3>Payment &amp; Deposit Breakdown</h3>
+              </div>
+              <div className="sz-confirm-info-list">
+                <p><span>Rental Subtotal</span><b>₹{subtotalVal.toLocaleString('en-IN')}</b></p>
+                {discountVal > 0 && (
+                  <p><span>Promo Discount</span><b style={{ color: '#26a541' }}>-₹{discountVal.toLocaleString('en-IN')}</b></p>
+                )}
+                <p><span>Express Delivery &amp; Pickup</span><b>{deliveryVal > 0 ? `₹${deliveryVal}` : 'FREE'}</b></p>
+                <p><span>20% Advance {isPendingPayment ? '(Due)' : '(Paid)'}</span><b>₹{advVal.toLocaleString('en-IN')}</b></p>
+                <p>
+                  <span>{isFullPaid ? 'Remaining 80% (Paid)' : 'Remaining 80% (Balance)'}</span>
+                  <b>₹{remVal.toLocaleString('en-IN')}</b>
+                </p>
+                <p>
+                  <span>20% Refundable Security Deposit</span>
+                  <b>₹{depVal.toLocaleString('en-IN')}</b>
+                </p>
+                <div className="sz-confirm-total-row">
+                  <span>Total Booking Value</span>
+                  <strong>₹{Number(latestBooking.total || subtotalVal).toLocaleString('en-IN')}</strong>
                 </div>
-              ))}
+              </div>
             </div>
-            <div className="confirmation-total">
-              <span>Total booking value</span>
-              <b>₹{latestBooking.total.toLocaleString('en-IN')}</b>
+
+            <div className="sz-confirm-card wide">
+              <div className="sz-confirm-card-head">
+                <Sparkles size={16} />
+                <h3>Reserved Rental Items ({(latestBooking.items || []).length})</h3>
+              </div>
+              <div className="sz-confirm-items">
+                {(latestBooking.items || []).map((item, i) => (
+                  <div className="sz-confirm-item" key={item.cartId || item.id || i}>
+                    <img src={item.image} alt={item.name} />
+                    <div className="sz-confirm-item-info">
+                      <b>{item.name}</b>
+                      <small>
+                        Size {item.size || 'M'} · Qty {item.qty || 1} · {item.rental || '3 days'}
+                      </small>
+                      <small>
+                        Rental Dates: {item.startDate || 'Scheduled'}
+                        {item.endDate ? ` → ${item.endDate}` : ''}
+                      </small>
+                    </div>
+                    <strong>
+                      ₹{(Number(item.price || 0) * (item.qty || 1)).toLocaleString('en-IN')}
+                    </strong>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
-        <div className="center-actions">
+
+        <div className="center-actions" style={{ marginTop: 24 }}>
           <button className="btn-dark" onClick={() => go('Track Your Order')}>
-            Track booking <ArrowRight size={15} />
+            Track Order <ArrowRight size={15} />
           </button>
           <button className="outline" onClick={() => go('My Bookings')}>
-            View my bookings
+            View My Bookings
           </button>
-          <button className="outline" onClick={() => go('Home')}>
-            Continue exploring
+          <button className="outline" onClick={() => go('Shop All')}>
+            Continue Shopping
           </button>
         </div>
       </div>
@@ -419,13 +475,22 @@ export default function InfoPage({ page, bookings, go, notify }) {
 
           <form
             className="info-v2-form-card"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (!contactForm.name.trim() || !contactForm.email.trim() || !contactForm.message.trim()) {
                 notify('Please fill in your name, email, and message');
                 return;
               }
-              const ticketId = 'SZ-SUP-' + Math.floor(1000 + Math.random() * 9000);
+              let ticketId = 'SZ-SUP-' + Math.floor(1000 + Math.random() * 9000);
+              try {
+                const created = await apiRequest('/contact', {
+                  method: 'POST',
+                  body: contactForm,
+                });
+                if (created?.id) ticketId = created.id;
+              } catch {
+                // fallback local save if backend offline
+              }
               try {
                 const existing = JSON.parse(localStorage.getItem('sz-support-tickets')) || [];
                 localStorage.setItem(

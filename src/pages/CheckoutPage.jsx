@@ -26,32 +26,30 @@ import { detectLiveLocation, lookupPincode } from '../utils/location';
 const PAYMENT_OPTIONS = [
   {
     code: 'upi_qr',
-    name: 'UPI QR (Dynamic Fixed Amount)',
-    desc: 'Scan single-use QR with GPay, PhonePe, Paytm or Navi',
-    icon: Smartphone,
-  },
-  {
-    code: 'upi_intent',
-    name: 'UPI App / Intent',
-    desc: 'Direct UPI app checkout via Razorpay (No QR)',
+    name: 'UPI / QR Payment',
+    badge: 'INSTANT QR + UPI',
+    desc: 'Scan dynamic fixed-amount QR with GPay, PhonePe, Paytm, BHIM or any UPI app',
     icon: Smartphone,
   },
   {
     code: 'card',
     name: 'Credit / Debit Card',
-    desc: 'Visa, Mastercard and RuPay via Razorpay',
+    badge: 'VISA / RUPAY',
+    desc: 'Visa, Mastercard and RuPay via secure Razorpay Checkout',
     icon: CreditCard,
   },
   {
     code: 'netbanking',
     name: 'Net Banking',
+    badge: 'ALL BANKS',
     desc: 'All major Indian banks via Razorpay',
     icon: CreditCard,
   },
   {
     code: 'cod',
-    name: 'Cash on Delivery',
-    desc: 'Confirm booking now; pay cash/UPI at delivery',
+    name: 'Cash on Delivery (20% Advance)',
+    badge: '20% ADVANCE',
+    desc: 'Pay 20% advance via UPI QR to confirm; remaining 80% + deposit at delivery',
     icon: Banknote,
   },
 ];
@@ -93,6 +91,7 @@ export default function CheckoutPage({
   const stepBodyRef = useRef(null);
 
   useEffect(() => {
+    
     if (!setCheckoutData) return;
     setCheckoutData((prev) => ({
       ...prev,
@@ -139,10 +138,7 @@ export default function CheckoutPage({
   };
   const discount = calcDiscount();
   const expressFee = Number(storefrontConfig?.settings?.expressFee || 0);
-  const securityDeposit = cart.reduce(
-    (s, p) => s + Math.max(0, Number(p.deposit || 0)) * (p.qty || 1),
-    0
-  );
+  const securityDeposit = Math.round(subtotal * 0.2);
   const advanceAmount = Math.round(subtotal * 0.2);
   const remainingAmount = Math.max(0, subtotal - advanceAmount);
   const total = Math.max(0, subtotal - discount + expressFee);
@@ -151,8 +147,57 @@ export default function CheckoutPage({
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState('');
   const [checkingQr, setCheckingQr] = useState(false);
+  const [pinLookingUp, setPinLookingUp] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(true);
+  const [availIssues, setAvailIssues] = useState([]);
+  const inFlightRef = useRef(false);
+  const todayIso = new Date().toISOString().split('T')[0];
+
+  useEffect(() => {
+    if (step !== 2 || !cart.length) {
+      setAvailIssues([]);
+      return;
+    }
+    let active = true;
+    Promise.all(
+      cart.map(async (item) => {
+        if (!item.startDate) return null;
+        try {
+          const days = parseInt(item.rental, 10) || 3;
+          const start = new Date(`${item.startDate}T00:00:00`);
+          const end = new Date(start);
+          end.setDate(end.getDate() + days);
+          const endDate = end.toISOString().slice(0, 10);
+          const res = await apiRequest(
+            `/check-availability?productId=${encodeURIComponent(item.id)}&size=${encodeURIComponent(item.size || 'M')}&startDate=${encodeURIComponent(item.startDate)}&endDate=${encodeURIComponent(endDate)}&qty=${encodeURIComponent(item.qty || 1)}`
+          );
+          if (res && res.available === false) {
+            return `${item.name} (${item.size || 'M'}) only has ${res.remainingQty ?? 0} unit(s) left for ${item.startDate} – ${endDate}.`;
+          }
+        } catch {
+          // ignore network check error
+        }
+        return null;
+      })
+    ).then((results) => {
+      if (active) setAvailIssues(results.filter(Boolean));
+    });
+    return () => {
+      active = false;
+    };
+  }, [step, cart]);
+
+  const updateCartItem = (idx, patch) => {
+    setCart?.((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  };
   const selectedPayOption = PAYMENT_OPTIONS.find((p) => p.name === paymentMethod) || PAYMENT_OPTIONS[0];
   const selectedPayCode = selectedPayOption.code;
+  const isCod = selectedPayCode === 'cod';
+  const fullPayAmount = total + securityDeposit;
+  const payNowAmount = isCod ? advanceAmount : fullPayAmount;
+  const payStage = isCod ? 'advance' : 'full';
 
   const handleDetectLocation = async () => {
     setLocating(true);
@@ -299,6 +344,22 @@ export default function CheckoutPage({
     }
   };
 
+  const submitUtrOnServer = async (utrRef) => {
+    if (!paymentModal?.order?.orderId) return false;
+    setPayError('');
+    try {
+      const res = await apiRequest('/payments/submit-utr', {
+        method: 'POST',
+        body: { orderId: paymentModal.order.orderId, utrRef },
+      });
+      notify(res.message || 'UTR submitted for Admin verification.');
+      return true;
+    } catch (err) {
+      setPayError(err.message || 'Could not submit UTR');
+      return false;
+    }
+  };
+
   const regenerateQrOrder = async () => {
     if (!paymentModal?.booking?.id) return;
     setPaying(true);
@@ -306,7 +367,7 @@ export default function CheckoutPage({
     try {
       const order = await apiRequest('/payments/create-order', {
         method: 'POST',
-        body: { bookingId: paymentModal.booking.id, stage: 'advance', paymentMethod: 'upi_qr' },
+        body: { bookingId: paymentModal.booking.id, stage: payStage, paymentMethod: selectedPayCode },
       });
       setPaymentModal({ booking: paymentModal.booking, order });
     } catch (err) {
@@ -317,6 +378,12 @@ export default function CheckoutPage({
   };
 
   const placeBooking = async () => {
+    if (paying || inFlightRef.current) return;
+    if (validateCheckout && !validateCheckout()) {
+      setEditingDetails(true);
+      return;
+    }
+    inFlightRef.current = true;
     setPaying(true);
     setPayError('');
     try {
@@ -334,27 +401,12 @@ export default function CheckoutPage({
         },
       });
 
-      if (selectedPayCode === 'cod') {
-        const codConfirmed = await apiRequest(`/bookings/${booking.id}/confirm-cod`, {
-          method: 'POST',
-        });
-        const added = Array.isArray(codConfirmed?.bookings) && codConfirmed.bookings.length
-          ? codConfirmed.bookings
-          : [codConfirmed];
-        setBookings((v) => [...added, ...v.filter((x) => !added.some((a) => a.id === x.id))]);
-        setCart([]);
-        setStep(1);
-        notify(`COD Booking ${codConfirmed.id} confirmed! Payment due at delivery.`);
-        go('Booking Confirmation');
-        return;
-      }
-
       const order = await apiRequest('/payments/create-order', {
         method: 'POST',
-        body: { bookingId: booking.id, stage: 'advance', paymentMethod: selectedPayCode },
+        body: { bookingId: booking.id, stage: payStage, paymentMethod: selectedPayCode },
       });
 
-      if (selectedPayCode === 'upi_qr') {
+      if (selectedPayCode === 'upi_qr' || selectedPayCode === 'cod') {
         setPaymentModal({ booking, order });
         return;
       }
@@ -372,7 +424,9 @@ export default function CheckoutPage({
           amount: order.expectedPaise || Math.round(order.amount * 100),
           currency: 'INR',
           name: 'STYLEZORA',
-          description: `20% Advance for Booking ${booking.id}`,
+          description: isCod
+            ? `20% Advance for Booking ${booking.id}`
+            : `Full Payment (Rental + 20% Deposit) for Booking ${booking.id}`,
           order_id: order.orderId,
           config: {
             display: {
@@ -402,14 +456,15 @@ export default function CheckoutPage({
           },
         });
         rzp.open();
-        setPaying(false);
         return;
       }
 
       notify('Razorpay Checkout SDK unavailable. Booking remains PENDING_PAYMENT.');
     } catch (e) {
+      setPayError(e.message || 'Unable to start booking');
       notify(e.message || 'Unable to start booking');
     } finally {
+      inFlightRef.current = false;
       setPaying(false);
     }
   };
@@ -425,7 +480,7 @@ export default function CheckoutPage({
           <h1>Your Rental Bag is Empty</h1>
           <p>
             Select a designer lehenga, sherwani, saree, or evening gown to
-            reserve your celebration dates with ₹0 security deposit.
+            reserve your celebration dates with a 20% refundable security deposit.
           </p>
           <div className="center-actions">
             <button className="btn-dark" onClick={() => go('Shop All')}>
@@ -457,7 +512,7 @@ export default function CheckoutPage({
           <Lock size={13} /> 100% Secure Checkout
         </span>
         <span>
-          <ShieldCheck size={13} /> ₹0 Security Deposit
+          <ShieldCheck size={13} /> 20% Refundable Security Deposit
         </span>
         <span>
           <Truck size={13} /> Free 48h Express Delivery
@@ -467,7 +522,7 @@ export default function CheckoutPage({
         </span>
       </div>
 
-      {/* Rounded Pill Stepper */}
+      {/* Clean Interactive 3-Step Stepper */}
       <div className="bag-stepper-v2 checkout-stepper-v2">
         <button
           type="button"
@@ -480,32 +535,38 @@ export default function CheckoutPage({
         <button
           type="button"
           className={step === 2 ? 'active' : step > 2 ? 'done' : ''}
-          onClick={() => step > 1 && setStep(2)}
+          onClick={() => {
+            if (validateCheckout && !validateCheckout()) return;
+            setStep(2);
+          }}
         >
-          <i>02</i> Payment Method
+          <i>02</i> Dates &amp; Review
         </button>
         <b />
         <button
           type="button"
           className={step === 3 ? 'active' : ''}
-          onClick={() => step > 2 && setStep(3)}
+          onClick={() => {
+            if (validateCheckout && !validateCheckout()) return;
+            setStep(3);
+          }}
         >
-          <i>03</i> Review &amp; Confirm
+          <i>03</i> Payment &amp; Confirm
         </button>
       </div>
 
       <div className="checkout-layout-v2">
-        {/* Left: Rounded Form Card */}
+        {/* Left: Clean Step-by-Step Card */}
         <div className="checkout-form-v2">
           <div ref={stepBodyRef} className="checkout-step-body">
             {step === 1 && (
               <>
                 <div className="checkout-loc-bar">
                   <div>
-                    <small className="bag-eyebrow-v2">STEP 01</small>
+                    <small className="bag-eyebrow-v2">STEP 01 · DELIVERY DETAILS</small>
                     <h3>Contact &amp; Delivery Address</h3>
                     <small className="checkout-sub-v2">
-                      Auto-fill using live GPS, PIN code, or saved addresses
+                      Auto-fill using live GPS, 6-digit PIN code, or saved addresses
                     </small>
                   </div>
                   <button
@@ -562,13 +623,14 @@ export default function CheckoutPage({
                     />
                   </label>
                   <label>
-                    PIN code * (auto-fills City &amp; State)
+                    PIN code * {pinLookingUp ? '(Fetching address...)' : '(auto-fills Address, City & State)'}
                     <input
                       value={checkoutData.pin}
                       onChange={async (e) => {
                         const val = e.target.value.replace(/\D/g, '').slice(0, 6);
                         updateCheckout('pin', val);
                         if (val.length === 6) {
+                          setPinLookingUp(true);
                           try {
                             const info = await lookupPincode(val);
                             setCheckoutData?.((prev) => ({
@@ -576,12 +638,19 @@ export default function CheckoutPage({
                               pin: val,
                               city: info.city || prev.city,
                               state: info.state || prev.state,
+                              address:
+                                !prev.address?.trim() || prev.address === prev._autoPinAddr
+                                  ? info.address || prev.address
+                                  : prev.address,
+                              _autoPinAddr: info.address || '',
                             }));
                             notify(
-                              `PIN ${val}: ${info.city}, ${info.state} auto-filled`
+                              `PIN ${val}: ${info.city || info.area}, ${info.state} auto-filled`
                             );
-                          } catch {
-                            // allow manual city/state entry
+                          } catch (err) {
+                            notify(err?.message || `Could not auto-fetch PIN ${val}`);
+                          } finally {
+                            setPinLookingUp(false);
                           }
                         }
                       }}
@@ -641,21 +710,137 @@ export default function CheckoutPage({
                 </div>
 
                 {formError && <p className="form-error">{formError}</p>}
-                <button
-                  className="btn-dark checkout-next-btn-v2"
-                  onClick={() => {
-                    if (validateCheckout()) setStep(2);
-                  }}
-                >
-                  Continue to Payment <ArrowRight size={15} />
-                </button>
+
+                <div className="checkout-step-actions">
+                  <button
+                    type="button"
+                    className="btn-dark checkout-next-btn-v2"
+                    onClick={() => {
+                      if (validateCheckout()) setStep(2);
+                    }}
+                  >
+                    Continue to Dates &amp; Review <ArrowRight size={15} />
+                  </button>
+                  <button type="button" className="back-link" onClick={() => go('Cart')}>
+                    ← Back to Bag
+                  </button>
+                </div>
               </>
             )}
 
             {step === 2 && (
               <>
-                <small className="bag-eyebrow-v2">STEP 02</small>
-                <h3 className="checkout-step-title-v2">Select Payment Method</h3>
+                <small className="bag-eyebrow-v2">STEP 02 · RENTAL SCHEDULE &amp; REVIEW</small>
+                <h3 className="checkout-step-title-v2">Verify Rental Dates, Quantity &amp; Address</h3>
+
+                <div className="checkout-review-card-v2" style={{ marginBottom: 16 }}>
+                  <div>
+                    <small>DELIVERING TO</small>
+                    <b>{checkoutData.name}</b>
+                    <p>
+                      {checkoutData.address}, {checkoutData.city}, {checkoutData.state} — {checkoutData.pin}
+                    </p>
+                    <p>{checkoutData.email} · {checkoutData.phone}</p>
+                  </div>
+                  <div className="checkout-review-meta-v2">
+                    <span><b>Slot:</b> {deliverySlot}</span>
+                    {occasionNote && <span><b>Note:</b> {occasionNote}</span>}
+                    <button type="button" className="text-link" onClick={() => setStep(1)}>
+                      Edit address
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sz-qc-items-list">
+                  {cart.map((p, idx) => (
+                    <div className="sz-qc-item-row" key={p.cartId || p.id || idx}>
+                      <img src={p.image} alt={p.name} />
+                      <div className="sz-qc-item-meta">
+                        <b>{p.name}</b>
+                        <small>Size {p.size || 'M'} · ₹{Number(p.price || 0).toLocaleString('en-IN')} / unit</small>
+                        <div className="sz-qc-item-controls">
+                          <label>
+                            <span>Start Date</span>
+                            <input
+                              type="date"
+                              min={todayIso}
+                              value={p.startDate || ''}
+                              onChange={(e) => updateCartItem(idx, { startDate: e.target.value })}
+                            />
+                          </label>
+                          <label>
+                            <span>Duration</span>
+                            <select
+                              value={p.rental || '3 days'}
+                              onChange={(e) => updateCartItem(idx, { rental: e.target.value })}
+                            >
+                              <option value="3 days">3 days</option>
+                              <option value="4 days">4 days</option>
+                              <option value="7 days">7 days</option>
+                            </select>
+                          </label>
+                          <div className="sz-qc-qty">
+                            <span>Qty</span>
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => updateCartItem(idx, { qty: Math.max(1, (p.qty || 1) - 1) })}
+                              >
+                                −
+                              </button>
+                              <b>{p.qty || 1}</b>
+                              <button
+                                type="button"
+                                onClick={() => updateCartItem(idx, { qty: Math.min(5, (p.qty || 1) + 1) })}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <strong className="sz-qc-item-price">
+                        ₹{(Number(p.price || 0) * (p.qty || 1)).toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                {availIssues.length > 0 && (
+                  <div className="sz-pay-error" style={{ marginTop: 14 }}>
+                    {availIssues.map((msg, i) => (
+                      <div key={i}>{msg}</div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="checkout-step-actions" style={{ marginTop: 18 }}>
+                  <button
+                    type="button"
+                    className="btn-dark checkout-next-btn-v2"
+                    disabled={availIssues.length > 0}
+                    onClick={() => {
+                      const missingDate = cart.some((p) => !p.startDate);
+                      if (missingDate) {
+                        notify('Please select a rental start date for all items.');
+                        return;
+                      }
+                      setStep(3);
+                    }}
+                  >
+                    Proceed to Payment <ArrowRight size={15} />
+                  </button>
+                  <button type="button" className="back-link" onClick={() => setStep(1)}>
+                    ← Back to Address
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <small className="bag-eyebrow-v2">STEP 03 · SECURE PAYMENT</small>
+                <h3 className="checkout-step-title-v2">Choose Payment Method &amp; Pay</h3>
 
                 <div className="payment-choice-v2">
                   {PAYMENT_OPTIONS.map((opt) => {
@@ -675,169 +860,58 @@ export default function CheckoutPage({
                         <div className="pay-icon-v2">
                           <Icon size={18} />
                         </div>
-                        <span>
-                          <b>{opt.name}</b>
+                        <span style={{ flex: 1 }}>
+                          <b style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            {opt.name}
+                            {opt.badge && (
+                              <small
+                                style={{
+                                  fontSize: 9,
+                                  padding: '2px 7px',
+                                  borderRadius: 999,
+                                  background: selected ? '#171513' : '#f1e9da',
+                                  color: selected ? '#e5c58e' : '#7a5a2b',
+                                  fontWeight: 800,
+                                  letterSpacing: 0.6,
+                                }}
+                              >
+                                {opt.badge}
+                              </small>
+                            )}
+                          </b>
                           <small>{opt.desc}</small>
                         </span>
+                        {selected && (
+                          <CheckCircle2 size={18} style={{ color: '#26a541', flexShrink: 0 }} />
+                        )}
                       </label>
                     );
                   })}
                 </div>
 
-                {paymentMethod === 'UPI / QR / Net Banking' && (
-                  <div className="checkout-pay-fields-v2">
-                    <div className="checkout-upi-apps">
-                      {['Google Pay', 'PhonePe', 'Paytm'].map((app) => (
-                        <button
-                          type="button"
-                          key={app}
-                          onClick={() => {
-                            setUpiId(
-                              `${(checkoutData.name || 'user')
-                                .toLowerCase()
-                                .replace(/\s+/g, '')}@ok${app
-                                .toLowerCase()
-                                .replace(/\s+/g, '')}`
-                            );
-                            notify(`${app} selected`);
-                          }}
-                        >
-                          {app}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="Enter UPI ID (e.g. name@okaxis)"
-                    />
+                {payError && (
+                  <div className="sz-pay-error" style={{ marginTop: 14 }}>
+                    {payError}
                   </div>
                 )}
 
-                {paymentMethod === 'Credit / Debit Card' && (
-                  <div className="checkout-pay-fields-v2 checkout-grid-v2">
-                    <label className="wide">
-                      Name on card
-                      <input
-                        value={cardInfo.name}
-                        onChange={(e) =>
-                          setCardInfo((c) => ({ ...c, name: e.target.value }))
-                        }
-                        placeholder="Cardholder name"
-                      />
-                    </label>
-                    <label>
-                      Card number
-                      <input
-                        value={cardInfo.number}
-                        onChange={(e) =>
-                          setCardInfo((c) => ({ ...c, number: e.target.value }))
-                        }
-                        placeholder="•••• •••• •••• 4242"
-                        maxLength={19}
-                      />
-                    </label>
-                    <label>
-                      Expiry (MM/YY)
-                      <input
-                        value={cardInfo.exp}
-                        onChange={(e) =>
-                          setCardInfo((c) => ({ ...c, exp: e.target.value }))
-                        }
-                        placeholder="08/29"
-                        maxLength={5}
-                      />
-                    </label>
-                  </div>
-                )}
-
-                <p className="demo-note">
-                  Selected: <strong>{paymentMethod}</strong>. Demo checkout—no
-                  real amount is charged.
-                </p>
-
-                <div className="checkout-step-actions">
+                <div className="checkout-step-actions" style={{ marginTop: 18 }}>
                   <button
-                    className="btn-dark checkout-next-btn-v2"
-                    onClick={() => setStep(3)}
-                  >
-                    Review Order <ArrowRight size={15} />
-                  </button>
-                  <button className="back-link" onClick={() => setStep(1)}>
-                    Back to address
-                  </button>
-                </div>
-              </>
-            )}
-
-            {step === 3 && (
-              <>
-                <small className="bag-eyebrow-v2">STEP 03</small>
-                <h3 className="checkout-step-title-v2">
-                  Review &amp; Confirm Booking
-                </h3>
-
-                <div className="checkout-review-card-v2">
-                  <div>
-                    <small>DELIVERING TO</small>
-                    <b>{checkoutData.name}</b>
-                    <p>
-                      {checkoutData.address}, {checkoutData.city},{' '}
-                      {checkoutData.state} — {checkoutData.pin}
-                    </p>
-                    <p>
-                      {checkoutData.email} · {checkoutData.phone}
-                    </p>
-                  </div>
-                  <div className="checkout-review-meta-v2">
-                    <span>
-                      <b>Slot:</b> {deliverySlot}
-                    </span>
-                    <span>
-                      <b>Payment:</b> {paymentMethod}
-                      {upiId && paymentMethod.startsWith('UPI')
-                        ? ` (${upiId})`
-                        : ''}
-                    </span>
-                    {occasionNote && (
-                      <span>
-                        <b>Note:</b> {occasionNote}
-                      </span>
-                    )}
-                    <button className="text-link" onClick={() => setStep(1)}>
-                      Edit details
-                    </button>
-                  </div>
-                </div>
-
-                <div className="checkout-review-list-v2">
-                  {cart.map((p, i) => (
-                    <div key={p.cartId || p.id || i}>
-                      <img src={p.image} alt={p.name} />
-                      <span>
-                        <b>{p.name}</b>
-                        <small>
-                          Size {p.size || 'M'} · {p.rental || '3 days'} ·
-                          Delivery {p.startDate || 'Date not selected'}
-                        </small>
-                      </span>
-                      <strong>
-                        ₹{(p.price * (p.qty || 1)).toLocaleString('en-IN')}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="checkout-step-actions">
-                  <button
-                    className="btn-dark checkout-next-btn-v2"
+                    type="button"
+                    className="btn-dark full checkout-next-btn-v2"
+                    style={{ width: '100%', justifyContent: 'center', padding: '14px 20px', fontSize: 14 }}
                     onClick={placeBooking}
                     disabled={paying}
                   >
-                    {paying ? 'Creating Payment Order...' : `Pay 20% Advance (₹${advanceAmount.toLocaleString('en-IN')})`} <Check size={16} />
+                    {paying
+                      ? 'Creating Payment Order...'
+                      : isCod
+                      ? `Pay 20% Advance (₹${advanceAmount.toLocaleString('en-IN')}) & Confirm COD`
+                      : `Pay Full Amount (₹${fullPayAmount.toLocaleString('en-IN')})`}
+                    <Check size={16} />
                   </button>
-                  <button className="back-link" onClick={() => setStep(2)}>
-                    Change payment
+                  <button type="button" className="back-link" onClick={() => setStep(2)}>
+                    ← Back to Dates &amp; Review
                   </button>
                 </div>
               </>
@@ -891,6 +965,19 @@ export default function CheckoutPage({
                 {c.code} ({c.discount})
               </button>
             ))}
+            {appliedPromo && (
+              <button
+                type="button"
+                className="sz-qc-remove-coupon"
+                onClick={() => {
+                  setAppliedPromo('');
+                  setPromoInput('');
+                  notify('Coupon removed');
+                }}
+              >
+                Remove {appliedPromo} ×
+              </button>
+            )}
           </div>
 
           <div className="bag-summary-rows">
@@ -915,22 +1002,31 @@ export default function CheckoutPage({
               <b className="free-label">{expressFee > 0 ? `₹${expressFee}` : 'FREE'}</b>
             </p>
             <p>
-              <span>Security Deposit (Refundable)</span>
+              <span>Security Deposit (20% Refundable)</span>
               <b className="free-label">₹{securityDeposit.toLocaleString('en-IN')}</b>
             </p>
-            <p>
-              <span>20% Advance Due Now</span>
-              <b>₹{advanceAmount.toLocaleString('en-IN')}</b>
-            </p>
-            <p>
-              <span>Remaining 80% (After Inspection)</span>
-              <b>₹{remainingAmount.toLocaleString('en-IN')}</b>
-            </p>
+            {isCod ? (
+              <>
+                <p>
+                  <span>20% Advance Due Now (COD)</span>
+                  <b>₹{advanceAmount.toLocaleString('en-IN')}</b>
+                </p>
+                <p>
+                  <span>Remaining 80% + Deposit (At Delivery)</span>
+                  <b>₹{(remainingAmount + securityDeposit).toLocaleString('en-IN')}</b>
+                </p>
+              </>
+            ) : (
+              <p>
+                <span>Full Payment Mode (100% + Deposit)</span>
+                <b className="free-label">Online Prepaid</b>
+              </p>
+            )}
           </div>
 
           <div className="bag-summary-total-v2">
-            <span>Pay Now (20% Advance)</span>
-            <b>₹{advanceAmount.toLocaleString('en-IN')}</b>
+            <span>{isCod ? 'Pay Now (20% COD Advance)' : 'Pay Now (Full Amount)'}</span>
+            <b>₹{payNowAmount.toLocaleString('en-IN')}</b>
           </div>
 
           {totalSavings > 0 && (
@@ -956,35 +1052,54 @@ export default function CheckoutPage({
 
       <UpiQrPaymentModal
         open={Boolean(paymentModal)}
-        title="Scan Dynamic UPI QR (20% Advance)"
-        amount={Number(paymentModal?.order?.amount || advanceAmount)}
+        title={isCod ? 'Pay 20% COD Advance via UPI QR' : 'Scan Dynamic UPI QR (Full Payment)'}
+        amount={Number(paymentModal?.order?.amount || payNowAmount)}
         bookingId={paymentModal?.booking?.id || ''}
         orderId={paymentModal?.order?.orderId || ''}
         qrImageUrl={paymentModal?.order?.qrImageUrl || ''}
+        upiId={paymentModal?.order?.upiId || ''}
         qrLimitation={paymentModal?.order?.qrLimitation || ''}
         expiresAt={paymentModal?.order?.expiresAt || ''}
         checking={checkingQr}
         error={payError}
-        breakdownRows={[
-          {
-            label: 'Rental Subtotal',
-            value: `₹${(paymentModal?.order?.pricing?.rentalSubtotal || subtotal).toLocaleString('en-IN')}`,
-          },
-          {
-            label: '20% Advance Due Now',
-            value: `₹${Number(paymentModal?.order?.amount || advanceAmount).toLocaleString('en-IN')}`,
-            highlight: true,
-          },
-          {
-            label: 'Remaining 80% (After Inspection)',
-            value: `₹${Number(paymentModal?.order?.pricing?.remainingAmount || remainingAmount).toLocaleString('en-IN')}`,
-          },
-          {
-            label: 'Refundable Security Deposit',
-            value: `₹${Number(paymentModal?.order?.pricing?.securityDeposit || securityDeposit).toLocaleString('en-IN')}`,
-          },
-        ]}
+        breakdownRows={
+          isCod
+            ? [
+                {
+                  label: 'Rental Subtotal',
+                  value: `₹${(paymentModal?.order?.pricing?.rentalSubtotal || subtotal).toLocaleString('en-IN')}`,
+                },
+                {
+                  label: '20% COD Advance Due Now',
+                  value: `₹${Number(paymentModal?.order?.amount || advanceAmount).toLocaleString('en-IN')}`,
+                  highlight: true,
+                },
+                {
+                  label: 'Remaining 80% + Deposit (At Delivery)',
+                  value: `₹${Number(
+                    (paymentModal?.order?.pricing?.remainingAmount || remainingAmount) +
+                      (paymentModal?.order?.pricing?.securityDeposit || securityDeposit)
+                  ).toLocaleString('en-IN')}`,
+                },
+              ]
+            : [
+                {
+                  label: 'Rental Subtotal',
+                  value: `₹${(paymentModal?.order?.pricing?.rentalSubtotal || subtotal).toLocaleString('en-IN')}`,
+                },
+                {
+                  label: '20% Refundable Security Deposit',
+                  value: `₹${Number(paymentModal?.order?.pricing?.securityDeposit || securityDeposit).toLocaleString('en-IN')}`,
+                },
+                {
+                  label: 'Full Amount Due Now',
+                  value: `₹${Number(paymentModal?.order?.amount || fullPayAmount).toLocaleString('en-IN')}`,
+                  highlight: true,
+                },
+              ]
+        }
         onCheckStatus={checkQrPaymentStatus}
+        onSubmitUtr={submitUtrOnServer}
         onRetry={regenerateQrOrder}
         onCancel={() => {
           setPaymentModal(null);

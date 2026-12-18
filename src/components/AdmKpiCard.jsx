@@ -67,6 +67,7 @@ export default function AdmKpiCard({
             className="adm-spark-line"
             d={dPath}
             fill="none"
+            
             stroke={color}
             strokeWidth="2.2"
             strokeLinecap="round"

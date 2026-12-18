@@ -9,16 +9,21 @@ export default function UpiQrPaymentModal({
   bookingId = '',
   orderId = '',
   qrImageUrl = '',
+  upiId = '',
   qrLimitation = '',
   expiresAt = '',
   breakdownRows = [],
   checking = false,
   error = '',
   onCheckStatus,
+  onSubmitUtr,
   onRetry,
   onCancel,
 }) {
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [utrInput, setUtrInput] = useState('');
+  const [submittingUtr, setSubmittingUtr] = useState(false);
+  const [submittedUtr, setSubmittedUtr] = useState('');
 
   useEffect(() => {
     if (!open || !expiresAt) {
@@ -81,7 +86,10 @@ export default function UpiQrPaymentModal({
               )}
               <div className="sz-upi-id-row">
                 <span>
-                  Fixed Amount · Single Use ·{' '}
+                  UPI ID: <strong>{upiId || 'rajyadav3669@nyes'}</strong>
+                </span>
+                <span>
+                  Fixed Amount ·{' '}
                   <strong>{isExpired ? 'EXPIRED' : `Expires in ${mins}:${secs}`}</strong>
                 </span>
               </div>
@@ -125,6 +133,66 @@ export default function UpiQrPaymentModal({
               <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
               {qrLimitation}
             </div>
+          )}
+
+          {!isExpired && qrImageUrl && onSubmitUtr && (
+            <form
+              style={{
+                marginTop: 12,
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid #e2d7c5',
+                background: '#faf8f4',
+                display: 'grid',
+                gap: 8,
+              }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const clean = utrInput.trim();
+                if (clean.length < 6) return;
+                setSubmittingUtr(true);
+                try {
+                  const ok = await onSubmitUtr(clean);
+                  if (ok) setSubmittedUtr(clean);
+                } finally {
+                  setSubmittingUtr(false);
+                }
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#171513' }}>
+                Already Paid via UPI? Enter 12-Digit UTR / Transaction Ref
+              </div>
+              {submittedUtr ? (
+                <div style={{ fontSize: 12, color: '#1e7e34', fontWeight: 700 }}>
+                  ✓ UTR <b>{submittedUtr}</b> submitted for Admin verification. This screen auto-confirms once verified!
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                    placeholder="e.g. 435218901234 (UPI Ref / UTR)"
+                    style={{
+                      flex: 1,
+                      minWidth: 180,
+                      padding: '8px 11px',
+                      borderRadius: 8,
+                      border: '1px solid #d8cbb8',
+                      background: '#fff',
+                      fontSize: 12.5,
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn-dark"
+                    disabled={submittingUtr || utrInput.trim().length < 6}
+                    style={{ padding: '8px 14px', fontSize: 12 }}
+                  >
+                    {submittingUtr ? 'Submitting...' : 'Submit UTR'}
+                  </button>
+                </div>
+              )}
+            </form>
           )}
 
           {error && <div className="sz-pay-error">{error}</div>}

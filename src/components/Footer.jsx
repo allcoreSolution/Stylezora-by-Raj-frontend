@@ -15,8 +15,8 @@ import {
 const TRUST_BADGES = [
   { icon: Sparkles, title: 'Curated Designer Labels', sub: '100% authentic edits' },
   { icon: ShieldCheck, title: '5-Stage Sanitised', sub: 'Dry-cleaned & steamed' },
-  { icon: Truck, title: '48h Express Delivery', sub: 'Free doorstep pickup' },
-  { icon: RotateCcw, title: 'Zero Security Deposit', sub: 'Transparent pricing' },
+  { icon: Truck, title: '48 hrs+ Express Delivery', sub: 'Free doorstep pickup' },
+  { icon: RotateCcw, title: '20% Security Deposit', sub: '100% refundable after return' },
 ];
 
 export default function Footer({ go, notify }) {

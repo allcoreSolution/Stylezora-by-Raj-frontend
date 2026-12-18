@@ -35,6 +35,9 @@ import {
   X,
 } from 'lucide-react';
 
+import { buildMegaCatalogMenu, matchesCategoryFilter } from '../utils/catalogFilter';
+import { IMG } from '../data/products';
+
 const NAV_LINKS = [
   ['Home', 'Home'],
   ['Rent', 'Shop All'],
@@ -95,6 +98,8 @@ export default function Header({
   setQuery,
   category = 'All',
   setCategory,
+  products = [],
+  onSelect,
   storefrontConfig,
   notify,
   go,
@@ -103,6 +108,11 @@ export default function Header({
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [activeMega, setActiveMega] = useState(null);
+  const megaMenuItems = useMemo(
+    () => buildMegaCatalogMenu(storefrontConfig?.categories),
+    [storefrontConfig?.categories]
+  );
   const [stripPaused, setStripPaused] = useState(false);
   const [promoCopied, setPromoCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -561,6 +571,180 @@ export default function Header({
               )}
             </div>
           </div>
+        </div>
+
+        {/* Fixed / Sticky Full Catalog Mega-Nav Bar Across ALL Pages */}
+        <div
+          className="sz-meganav-wrap"
+          onMouseLeave={() => setActiveMega(null)}
+        >
+          <div className="sz-meganav-bar">
+            {megaMenuItems.map((m) => {
+              const count =
+                m.id === 'All'
+                  ? products.length
+                  : products.filter((p) => matchesCategoryFilter(p, m.id)).length;
+              const isOpen = activeMega?.id === m.id;
+              const isActiveCat = category === m.id && page === 'Shop All';
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`sz-meganav-btn ${isOpen || isActiveCat ? 'active' : ''}`}
+                  onMouseEnter={() => setActiveMega(m)}
+                  onClick={() => {
+                    setCategory?.(m.id);
+                    setActiveMega(null);
+                    go('Shop All');
+                  }}
+                >
+                  <span>{m.label}</span>
+                  <small className="sz-meganav-cnt">{count}</small>
+                  {(m.cats.length > 0 || m.occasions?.length > 0) && <ChevronDown size={13} />}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeMega && (
+            <div className="sz-mega-panel">
+              <div className="sz-mega-inner">
+                <div className="sz-mega-left">
+                  <div className="sz-mega-head-row">
+                    <div>
+                      <span className="eyebrow">
+                        ✦ {activeMega.id === 'All' ? 'STYLEZORA CURATED EDIT' : `${activeMega.label.toUpperCase()} COLLECTION`}
+                      </span>
+                      <h3>{activeMega.label}</h3>
+                    </div>
+                    <button
+                      type="button"
+                      className="sz-mega-all-btn"
+                      onClick={() => {
+                        const targetCat = activeMega.id || 'All';
+                        setActiveMega(null);
+                        setCategory?.(targetCat);
+                        go('Shop All');
+                      }}
+                    >
+                      {activeMega.id === 'All' ? 'View Full Catalog' : `Explore ${activeMega.label}`} <ArrowRight size={14} />
+                    </button>
+                  </div>
+                  <p>{activeMega.desc}</p>
+
+                  {activeMega.occasions?.length > 0 && (
+                    <div className="sz-mega-group">
+                      <small className="sz-mega-section-label">OCCASIONS &amp; EDITS</small>
+                      <div className="sz-mega-cats">
+                        {activeMega.occasions.map((occ) => {
+                          const occCnt = products.filter((p) =>
+                            matchesCategoryFilter(p, occ.filter)
+                          ).length;
+                          if (occCnt === 0 && activeMega.id === 'All') return null;
+                          return (
+                            <button
+                              key={occ.label}
+                              type="button"
+                              className="sz-mega-cat-chip"
+                              onClick={() => {
+                                setActiveMega(null);
+                                setCategory?.(occ.filter);
+                                go('Shop All');
+                              }}
+                            >
+                              <span>{occ.label}</span>
+                              {occCnt > 0 && <b>{occCnt}</b>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="sz-mega-group">
+                    <small className="sz-mega-section-label">
+                      {activeMega.id === 'All' ? 'BROWSE BY DEPARTMENT' : `${activeMega.label.toUpperCase()} SUBCATEGORIES`}
+                    </small>
+                    <div className="sz-mega-cats">
+                      {(activeMega.id === 'All'
+                        ? megaMenuItems.filter((x) => x.id !== 'All').map((x) => ({ name: x.id, image: x.image }))
+                        : activeMega.subcategories?.length
+                        ? activeMega.subcategories
+                        : activeMega.cats.map((c) => ({ name: c, image: '' }))
+                      ).map((subObj) => {
+                        const catName = typeof subObj === 'string' ? subObj : subObj.name;
+                        const subImg = typeof subObj === 'object' ? subObj.image : '';
+                        const filterKey =
+                          activeMega.id === 'All' || activeMega.isGroup
+                            ? subObj.filterId || catName
+                            : `${activeMega.id}:${catName}`;
+                        const cnt = products.filter((p) => matchesCategoryFilter(p, filterKey)).length;
+                        return (
+                          <button
+                            key={catName}
+                            type="button"
+                            className="sz-mega-cat-chip"
+                            onClick={() => {
+                              setActiveMega(null);
+                              setCategory?.(filterKey);
+                              go('Shop All');
+                            }}
+                          >
+                            {subImg && (
+                              <img
+                                src={subImg}
+                                alt={catName}
+                                loading="lazy"
+                                style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
+                                onError={(e) => {
+                                  if (e.currentTarget.src !== IMG.hero) e.currentTarget.src = IMG.hero;
+                                }}
+                              />
+                            )}
+                            <span>{catName}</span>
+                            {cnt > 0 && <b>{cnt}</b>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sz-mega-right">
+                  {(activeMega.id === 'All'
+                    ? [
+                        products.find((p) => matchesCategoryFilter(p, 'Women')),
+                        products.find((p) => matchesCategoryFilter(p, 'Men')),
+                        products.find((p) => matchesCategoryFilter(p, 'Girls')),
+                        products.find((p) => matchesCategoryFilter(p, 'Jewellery')),
+                      ].filter(Boolean)
+                    : products.filter((p) => matchesCategoryFilter(p, activeMega.id))
+                  )
+                    .slice(0, 4)
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="sz-mega-prod"
+                        onClick={() => {
+                          setActiveMega(null);
+                          onSelect?.(item);
+                        }}
+                      >
+                        <div className="sz-mega-prod-img">
+                          <img src={item.image} alt={item.name} />
+                        </div>
+                        <div className="sz-mega-prod-meta">
+                          <small>{item.subcategory || item.category}</small>
+                          <strong>{item.name}</strong>
+                          <b>₹{Number(item.price || 0).toLocaleString('en-IN')} / {item.days || '3d'}</b>
+                        </div>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Mobile Drawer Nav */}

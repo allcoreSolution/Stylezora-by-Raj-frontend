@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import './styles.css';
 import { products, ACCOUNT_PAGES } from './data/products';
 import { apiRequest } from './api/client';
+import { matchesCategoryFilter } from './utils/catalogFilter';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import ProductCard from './components/ProductCard';
@@ -14,6 +15,7 @@ import BagPage from './pages/BagPage';
 import CheckoutPage from './pages/CheckoutPage';
 import AccountPage from './pages/AccountPage';
 import InfoPage from './pages/InfoPage';
+import ReviewsPage from './pages/ReviewsPage';
 import HowItWorksPage from './pages/HowItWorksPage';
 import ListYourRentPage from './pages/ListYourRentPage';
 import TrackPage from './pages/TrackPage';
@@ -59,6 +61,7 @@ const PAGE_TO_PATH = {
   'Privacy Policy': '/privacy-policy',
   'Terms & Conditions': '/terms-conditions',
   'Booking Confirmation': '/booking-confirmation',
+  Reviews: '/reviews',
   Login: '/login',
   'Sign Up': '/signup',
 };
@@ -107,6 +110,7 @@ const PATH_TO_PAGE = {
   '/privacy-policy': 'Privacy Policy',
   '/terms-conditions': 'Terms & Conditions',
   '/booking-confirmation': 'Booking Confirmation',
+  '/reviews': 'Reviews',
   '/login': 'Login',
   '/signup': 'Sign Up',
   '/register': 'Sign Up',
@@ -139,9 +143,11 @@ function App() {
   const [filters, setFilters] = useState({});
   const [occasion, setOccasion] = useState('Wedding');
   const [viewMode, setViewMode] = useState('grid');
-  const [priceCap, setPriceCap] = useState(5000);
+  const [priceCap, setPriceCap] = useState(null);
   const [sizeFilter, setSizeFilter] = useState('All');
   const [colorFilter, setColorFilter] = useState('All');
+  const [occasionFilter, setOccasionFilter] = useState('All');
+  const [conditionFilter, setConditionFilter] = useState('All');
 
   const [authUser, setAuthUser] = useState(() =>
     readStorage('sz-auth-user', null)
@@ -206,24 +212,45 @@ function App() {
   });
   const [editingPayment, setEditingPayment] = useState(false);
 
-  const [selected, setSelected] = useState(products[0]);
+  const [selected, setSelected] = useState(() => {
+    try {
+      const savedSel = sessionStorage.getItem('sz-selected-product');
+      return savedSel ? JSON.parse(savedSel) : products[0];
+    } catch {
+      return products[0];
+    }
+  });
+  useEffect(() => {
+    try {
+      if (selected?.id) sessionStorage.setItem('sz-selected-product', JSON.stringify(selected));
+    } catch {
+      // ignore
+    }
+  }, [selected]);
   const [size, setSize] = useState('M');
   const [rental, setRental] = useState('3 days');
   const [startDate, setStartDate] = useState('');
   const [step, setStep] = useState(1);
-  const [paymentMethod, setPaymentMethod] = useState(
-    'UPI / QR / Net Banking'
-  );
+  const [paymentMethod, setPaymentMethod] = useState('UPI / QR Payment');
   const [toast, setToast] = useState('');
-  const [checkoutData, setCheckoutData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    pin: '',
-    address: '',
-    city: '',
-    state: '',
-  });
+  const [checkoutData, setCheckoutData] = useState(() =>
+    readStorage('sz-checkout-draft', {
+      name: '',
+      email: '',
+      phone: '',
+      pin: '',
+      address: '',
+      city: '',
+      state: '',
+    })
+  );
+  useEffect(() => {
+    try {
+      localStorage.setItem('sz-checkout-draft', JSON.stringify(checkoutData));
+    } catch {
+      // ignore
+    }
+  }, [checkoutData]);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -273,7 +300,20 @@ function App() {
           products.forEach((p) => {
             if (!map.has(p.id)) map.set(p.id, p);
           });
-          setLiveProducts(Array.from(map.values()));
+          const merged = Array.from(map.values()).map((p) => {
+            const safePrice = Number.isFinite(Number(p.price)) && Number(p.price) > 0 ? Number(p.price) : 999;
+            return { ...p, price: safePrice };
+          });
+          setLiveProducts(merged);
+          // Keep cart item prices synced with latest backend prices
+          setCart((prevCart) =>
+            prevCart.map((ci) => {
+              const fresh = map.get(ci.id);
+              return fresh
+                ? { ...ci, price: Number(fresh.price || ci.price), mrp: Number(fresh.mrp || ci.mrp), image: fresh.image || ci.image }
+                : ci;
+            })
+          );
         })
         .catch(() => {
           // fallback to local products when backend is offline
@@ -292,6 +332,16 @@ function App() {
         .catch(() => {
           // fallback to default config when backend is offline
         });
+
+      apiRequest('/categories')
+        .then((res) => {
+          if (!active || !Array.isArray(res?.categories)) return;
+          setStorefrontConfig((prev) => ({
+            ...prev,
+            categories: res.categories,
+          }));
+        })
+        .catch(() => {});
     };
 
     syncStorefront();
@@ -452,30 +502,42 @@ function App() {
     notify('Item removed from your bag');
   };
 
+  const maxCatalogPrice = useMemo(() => {
+    const source = liveProducts?.length ? liveProducts : products;
+    return Math.max(5000, ...source.map((p) => (Number.isFinite(Number(p.price)) ? Number(p.price) : 0)));
+  }, [liveProducts]);
+
   const filtered = useMemo(() => {
-    let a = products.filter(
-      (p) =>
-        (category === 'All' ||
-          p.category === category ||
-          p.collection === category) &&
-        p.name.toLowerCase().includes(query.toLowerCase()) &&
-        p.price <= priceCap &&
-        (sizeFilter === 'All' || p.sizes.includes(sizeFilter)) &&
-        (colorFilter === 'All' || p.color === colorFilter)
+    const source = liveProducts?.length ? liveProducts : products;
+    let a = source.filter(
+      (p) => {
+        const safePrice = Number.isFinite(Number(p.price)) ? Number(p.price) : 0;
+        return (
+          p.active !== false &&
+          matchesCategoryFilter(p, category) &&
+          String(p.name || '').toLowerCase().includes(query.toLowerCase()) &&
+          (priceCap === null || safePrice <= priceCap) &&
+          (sizeFilter === 'All' || !Array.isArray(p.sizes) || p.sizes.includes(sizeFilter)) &&
+          (colorFilter === 'All' || p.color === colorFilter) &&
+          (occasionFilter === 'All' ||
+            String(p.occasion || '').toLowerCase() === occasionFilter.toLowerCase() ||
+            String(p.collection || '').toLowerCase().includes(occasionFilter.toLowerCase())) &&
+          (conditionFilter === 'All' ||
+            String(p.condition || 'New').toLowerCase() === conditionFilter.toLowerCase())
+        );
+      }
     );
-    if (filters['3 days'] || filters['4 days'] || filters['7 days']) {
-      a = a.filter(
-        (p) =>
-          (filters['3 days'] && p.days === '3 days') ||
-          (filters['4 days'] && p.days === '4 days') ||
-          (filters['7 days'] && p.days === '7 days')
-      );
-    }     
+    const activeDurations = ['1 day', '2 days', '3 days', '4 days', '5 days', '7 days', '15 days'].filter(
+      (d) => filters[d]
+    );
+    if (activeDurations.length > 0) {
+      a = a.filter((p) => activeDurations.includes(p.days));
+    }
     if (sort === 'Price: Low to High') a.sort((x, y) => x.price - y.price);
     if (sort === 'Price: High to Low') a.sort((x, y) => y.price - x.price);
     if (sort === 'Top Rated') a.sort((x, y) => y.rating - x.rating);
     return a;
-  }, [category, query, sort, filters, priceCap, sizeFilter, colorFilter]);
+  }, [liveProducts, category, query, sort, filters, priceCap, sizeFilter, colorFilter, occasionFilter, conditionFilter]);
 
   const renderCard = (p) => (
     <ProductCard
@@ -615,18 +677,24 @@ function App() {
     if (page === 'Shop All') {
       return (
         <CatalogPage
+          products={liveProducts}
           category={category}
           setCategory={setCategory}
           filters={filters}
           setFilters={setFilters}
           query={query}
           setQuery={setQuery}
-          priceCap={priceCap}
+          priceCap={priceCap ?? maxCatalogPrice}
+          maxPrice={maxCatalogPrice}
           setPriceCap={setPriceCap}
           sizeFilter={sizeFilter}
           setSizeFilter={setSizeFilter}
           colorFilter={colorFilter}
           setColorFilter={setColorFilter}
+          occasionFilter={occasionFilter}
+          setOccasionFilter={setOccasionFilter}
+          conditionFilter={conditionFilter}
+          setConditionFilter={setConditionFilter}
           sort={sort}
           setSort={setSort}
           viewMode={viewMode}
@@ -742,6 +810,20 @@ function App() {
         />
       );
     }
+    if (page === 'Reviews') {
+      return (
+        <ReviewsPage
+          products={liveProducts}
+          authUser={authUser}
+          onSelectProduct={(item) => {
+            setSelected(item);
+            go('Product Details');
+          }}
+          notify={notify}
+          go={go}
+        />
+      );
+    }
     return <InfoPage page={page} bookings={bookings} go={go} notify={notify} />;
   };
 
@@ -759,6 +841,11 @@ function App() {
         setQuery={setQuery}
         category={category}
         setCategory={setCategory}
+        products={liveProducts}
+        onSelect={(item) => {
+          setSelected(item);
+          go('Product Details');
+        }}
         storefrontConfig={storefrontConfig}
         notify={notify}
         go={go}
