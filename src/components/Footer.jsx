@@ -177,7 +177,7 @@ export default function Footer({ go, notify }) {
                 <span>Visa</span>
                 <span>Mastercard</span>
                 <span>RuPay</span>
-                <span>20% Adv COD</span>
+                <span>COD</span>
               </div>
             </div>
           </div>
