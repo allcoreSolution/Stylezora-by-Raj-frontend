@@ -266,11 +266,15 @@ export default function CheckoutPage({
     setCart([]);
     setStep(1);
     setPaymentModal(null);
-    notify(`20% Advance Paid! Booking ${confirmedBooking.id} confirmed.`);
+    notify(
+      payStage === 'full'
+        ? `Full payment received! Booking ${confirmedBooking.id} confirmed.`
+        : `20% advance paid! Booking ${confirmedBooking.id} confirmed.`
+    );
     go('Booking Confirmation');
   };
 
-  const verifyPaymentOnServer = async ({ bookingId, orderId, paymentId, signature, intentSig }) => {
+  const verifyPaymentOnServer = async ({ bookingId, orderId, paymentId, signature, intentSig, stage = payStage }) => {
     setPaying(true);
     setPayError('');
     try {
@@ -279,7 +283,7 @@ export default function CheckoutPage({
         body: {
           bookingId,
           orderId,
-          stage: 'advance',
+          stage,
           paymentId,
           signature,
           intentSig,
@@ -311,7 +315,7 @@ export default function CheckoutPage({
         body: {
           bookingId: paymentModal.booking.id,
           orderId: paymentModal.order?.orderId,
-          stage: 'advance',
+          stage: paymentModal.order?.stage || payStage,
           reason,
         },
       });
@@ -330,7 +334,14 @@ export default function CheckoutPage({
     setPayError('');
     try {
       const st = await apiRequest(`/payments/qr-status/${encodeURIComponent(paymentModal.order.orderId)}`);
-      if (st.status === 'Paid' && st.booking) {
+      if (st.status === 'Captured') {
+        await verifyPaymentOnServer({
+          bookingId: paymentModal.booking.id,
+          orderId: paymentModal.order.orderId,
+          paymentId: st.paymentId,
+          stage: paymentModal.order.stage || payStage,
+        });
+      } else if (st.status === 'Paid' && st.booking) {
         finishConfirmedBooking(st.booking);
       } else if (st.status === 'Expired') {
         setPayError('QR code expired. Click "Regenerate New QR" to retry.');

@@ -357,7 +357,6 @@ export default function Header({
               <button
                 type="button"
                 className="sz-ecom-act-btn sz-login-pill"
-              aria-label={authUser ? 'Open account menu' : 'Login'}
                 onClick={() => {
                   setAccountOpen((v) => !v);
                   setMoreOpen(false);
@@ -755,10 +754,7 @@ export default function Header({
               <button
                 className={page === target ? 'active' : ''}
                 key={label}
-                onClick={() => {
-                  setMenu(false);
-                  go(target);
-                }}
+                onClick={() => go(target)}
               >
                 {label}
               </button>

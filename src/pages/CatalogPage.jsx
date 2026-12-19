@@ -309,42 +309,8 @@ export default function CatalogPage({
 
       {(() => {
         const pills = getContextPills(category);
-        const hasVisualSubcats = pills.some((p) => Boolean(p.image));
-        if (hasVisualSubcats) {
-          return (
-            <div className="wrap sz-subcat-visual-strip">
-              {pills.map((pill) => {
-                const count =
-                  pill.id === 'All'
-                    ? catalogProducts.length
-                    : catalogProducts.filter((p) => matchesCategoryFilter(p, pill.id)).length;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    className={`sz-subcat-vcard ${category === pill.id ? 'active' : ''}`}
-                    onClick={() => setCategory(pill.id)}
-                  >
-                    <div className="sz-subcat-vcard-img">
-                      <img
-                        src={pill.image || IMG.lehenga}
-                        alt={pill.label}
-                        loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.src = IMG.lehenga;
-                        }}
-                      />
-                    </div>
-                    <span className="sz-subcat-vcard-name">{pill.label}</span>
-                    <span className="sz-subcat-vcard-count">{count} styles</span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        }
         return (
-          <div className="catalog-quick-pills wrap">
+          <nav className="catalog-quick-pills wrap sz-subcat-nav" aria-label="Browse categories">
             {pills.map((pill) => {
               const count =
                 pill.id === 'All'
@@ -352,15 +318,17 @@ export default function CatalogPage({
                   : catalogProducts.filter((p) => matchesCategoryFilter(p, pill.id)).length;
               return (
                 <button
+                  type="button"
                   key={pill.id}
                   className={category === pill.id ? 'active' : ''}
+                  aria-pressed={category === pill.id}
                   onClick={() => setCategory(pill.id)}
                 >
-                  {pill.label} <small>({count})</small>
+                  <span>{pill.label}</span><small>{count}</small>
                 </button>
               );
             })}
-          </div>
+          </nav>
         );
       })()}
 
